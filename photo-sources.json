@@ -1,0 +1,46 @@
+[
+  {
+    "id": "init-tc-02",
+    "filename": "National Museum of Natural Science (Taichung) 01.jpg",
+    "author": "Tbatb",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourcePage": "https://commons.wikimedia.org/wiki/File:National_Museum_of_Natural_Science_%28Taichung%29_01.jpg",
+    "caption": "科博館外觀",
+    "downloadUrl": "https://commons.wikimedia.org/wiki/Special:FilePath/National_Museum_of_Natural_Science_%28Taichung%29_01.jpg",
+    "status": "授權已查；圖檔下載與顯示未測試"
+  },
+  {
+    "id": "init-tc-02",
+    "filename": "Garden of the National Museum of Natural Science (Taichung) 01.jpg",
+    "author": "WC-QHS",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourcePage": "https://commons.wikimedia.org/wiki/File:Garden_of_the_National_Museum_of_Natural_Science_%28Taichung%29_01.jpg",
+    "caption": "科博館庭園",
+    "downloadUrl": "https://commons.wikimedia.org/wiki/Special:FilePath/Garden_of_the_National_Museum_of_Natural_Science_%28Taichung%29_01.jpg",
+    "status": "授權已查；圖檔下載與顯示未測試"
+  },
+  {
+    "id": "init-tc-02",
+    "filename": "National Museum of Natural Science Taichung 01.jpg",
+    "author": "David Villa",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0/",
+    "sourcePage": "https://commons.wikimedia.org/wiki/File:National_Museum_of_Natural_Science_Taichung_01.jpg",
+    "caption": "科博館入口（2006年歷史照片）",
+    "downloadUrl": "https://commons.wikimedia.org/wiki/Special:FilePath/National_Museum_of_Natural_Science_Taichung_01.jpg",
+    "status": "授權已查；圖檔下載與顯示未測試"
+  },
+  {
+    "id": "init-tc-05",
+    "filename": "2022 Taichung Central Park.jpg",
+    "author": "SSJF01",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourcePage": "https://commons.wikimedia.org/wiki/File:2022_Taichung_Central_Park.jpg",
+    "caption": "中央公園景觀（2022年）",
+    "downloadUrl": "https://commons.wikimedia.org/wiki/Special:FilePath/2022_Taichung_Central_Park.jpg",
+    "status": "授權已查；圖檔下載與顯示未測試"
+  }
+]

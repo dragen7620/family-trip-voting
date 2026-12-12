@@ -1,0 +1,124 @@
+[
+  {
+    "id": "init-tc-01",
+    "name": "麗寶樂園",
+    "sources": [
+      "https://www.lihpaoresort.com/",
+      "https://www.lihpaoresort.com/LihpaolandApp/ticket/discover"
+    ],
+    "status": "部分查證",
+    "photoCandidates": []
+  },
+  {
+    "id": "init-tc-02",
+    "name": "國立自然科學博物館",
+    "sources": [
+      "https://www.nmns.edu.tw/ch/visit/hours/index.html",
+      "https://travel.taichung.gov.tw/zh-tw/Attractions/Intro/418/"
+    ],
+    "status": "部分查證",
+    "photoCandidates": [
+      "https://commons.wikimedia.org/wiki/File:National_Museum_of_Natural_Science_%28Taichung%29_01.jpg",
+      "https://commons.wikimedia.org/wiki/File:Garden_of_the_National_Museum_of_Natural_Science_%28Taichung%29_01.jpg",
+      "https://commons.wikimedia.org/wiki/File:National_Museum_of_Natural_Science_Taichung_01.jpg"
+    ]
+  },
+  {
+    "id": "init-tc-03",
+    "name": "赤腳丫生態農莊",
+    "sources": [],
+    "status": "待補來源",
+    "photoCandidates": []
+  },
+  {
+    "id": "init-tc-04",
+    "name": "木育森林（Wooderful life 臺中麗寶門市）",
+    "sources": [
+      "https://www.wooderfulland.com/Shop",
+      "https://booking.wooderfulland.com/Store/StoreInfo"
+    ],
+    "status": "部分查證",
+    "photoCandidates": []
+  },
+  {
+    "id": "init-tc-05",
+    "name": "台中中央公園",
+    "sources": [
+      "https://cpark.taichung.gov.tw/"
+    ],
+    "status": "部分查證",
+    "photoCandidates": [
+      "https://commons.wikimedia.org/wiki/File:2022_Taichung_Central_Park.jpg"
+    ]
+  },
+  {
+    "id": "init-tc-06",
+    "name": "異想新樂園",
+    "sources": [],
+    "status": "待補來源",
+    "photoCandidates": []
+  },
+  {
+    "id": "init-ch-07",
+    "name": "台灣穀堡",
+    "sources": [
+      "https://media.taiwan.net.tw/zh-tw/portal/travel/details/attraction_376470000a_000016"
+    ],
+    "status": "部分查證",
+    "photoCandidates": []
+  },
+  {
+    "id": "init-ch-08",
+    "name": "溪州公園",
+    "sources": [],
+    "status": "待補來源",
+    "photoCandidates": []
+  },
+  {
+    "id": "init-ch-09",
+    "name": "緞帶王觀光工廠",
+    "sources": [
+      "https://page.line.me/yeg6705l"
+    ],
+    "status": "部分查證",
+    "photoCandidates": []
+  },
+  {
+    "id": "init-ch-10",
+    "name": "卷木森活館",
+    "sources": [
+      "https://tourism.chcg.gov.tw/AttractionsContent.aspx?chk=739a6c5e-3eb9-40b2-8e24-6307f04c24b5&id=401&l=TW"
+    ],
+    "status": "部分查證",
+    "photoCandidates": []
+  },
+  {
+    "id": "init-nt-11",
+    "name": "妮娜巧克力夢想城堡",
+    "sources": [
+      "https://www.conas-choc.com/",
+      "https://www.sunmoonlake.gov.tw/attractions/Attractions?A=20&Id=160&P=10"
+    ],
+    "status": "部分查證",
+    "photoCandidates": []
+  },
+  {
+    "id": "init-nt-12",
+    "name": "半山夢工廠",
+    "sources": [
+      "https://travel.nantou.gov.tw/attractions/%E5%8D%8A%E5%B1%B1%E5%A4%A2%E5%B7%A5%E5%BB%A0/"
+    ],
+    "status": "部分查證",
+    "photoCandidates": []
+  },
+  {
+    "id": "init-nt-13",
+    "name": "水与松萌萌園",
+    "sources": [
+      "https://www.mong-garden.com/",
+      "https://www.mong-garden.com/ticket/"
+    ],
+    "status": "部分查證",
+    "photoCandidates": []
+  }
+]

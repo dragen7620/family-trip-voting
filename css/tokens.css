@@ -1,0 +1,61 @@
+/* ==========================================================================
+   V2.1 設計系統變數：親子冒險風格（明亮、清爽、可愛、大面積淺色背景）
+   主色：冒險黃 #FFCB05、冒險藍 #3564AE、活力紅 #EE5350、草地綠 #70BF78、奶油白 #FFF9E8
+   ========================================================================== */
+
+:root {
+  /* 核心主題色 */
+  --color-yellow: #FFCB05;
+  --color-yellow-dark: #D49B00;
+  --color-yellow-soft: #FFF5C2;
+  --color-yellow-tint: #FFFBE6;
+
+  --color-blue: #3564AE;
+  --color-blue-dark: #244985;
+  --color-blue-soft: #E5EFFB;
+  --color-blue-tint: #F2F7FD;
+
+  --color-red: #EE5350;
+  --color-red-dark: #D13A37;
+  --color-red-soft: #FDE7E7;
+  --color-red-tint: #FFF4F4;
+
+  --color-green: #70BF78;
+  --color-green-dark: #3B8C44;
+  --color-green-soft: #E6F6E8;
+  --color-green-tint: #F3FBF4;
+
+  /* 淺色背景與介面層 */
+  --color-cream: #FFF9E8;
+  --color-cream-deep: #F5ECCF;
+  --color-surface: #FFFFFF;
+  --color-border: #ECE3CA;
+  --color-border-strong: #D9CCB0;
+
+  /* 文字色（高對比、易閱讀） */
+  --color-text-primary: #1F2B3D;
+  --color-text-secondary: #4F5E72;
+  --color-text-muted: #768496;
+
+  /* 字體 */
+  --font-sans: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", "Heiti TC", system-ui, -apple-system, sans-serif;
+
+  /* 大圓角系統 */
+  --radius-sm: 12px;
+  --radius-md: 18px;
+  --radius-lg: 24px;
+  --radius-full: 9999px;
+
+  /* 柔和立體陰影 */
+  --shadow-xs: 0 2px 6px rgba(53, 100, 174, 0.06);
+  --shadow-sm: 0 5px 14px rgba(53, 100, 174, 0.08);
+  --shadow-md: 0 10px 26px rgba(53, 100, 174, 0.12);
+  --shadow-lg: 0 18px 42px rgba(31, 43, 61, 0.18);
+
+  /* 版面尺寸 */
+  --header-height: 60px;
+  --bottom-nav-height: 66px;
+  --container-max: 1120px;
+
+  --transition-fast: 150ms ease;
+}

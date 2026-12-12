@@ -1,0 +1,486 @@
+rules_version = '2';
+
+/**
+ * 中部3天2夜小旅行 V3.0 Firebase Cloud Edition — Cloud Firestore Security Rules
+ *
+ * 【核心安全設計原則】
+ * 1. 預設拒絕（Default Deny）、最小權限原則。
+ * 2. 管理者權限僅由 `admins/{uid}.enabled == true` 決定；前端禁止對 `admins` 任何寫入（須由專案擁有者於 Firebase 控制台手動建立）。
+ * 3. 一般使用者無法讀取或修改他人 `votes/{otherUid}` 與 `users/{otherUid}`。
+ * 4. 原子性投票防作弊（雙向 getAfter() + mutationNonce + lastMutatedAttractionId + voteEpoch + .toSet() 差集驗證）：
+ *    - 新增或取消投票必須在同一個 Firestore Transaction 內同步更新 `votes/{uid}` 與對應單一 `attractions/{id}`。
+ *    - 徹底防堵：單獨竄改票數、單獨修改選票、批次同時改多景點票數、突破 7 票上限、重複陣列項、
+ *      刪除重建 votes 文件、竄改裝置時間繞過截止時間、軟刪除恢復後舊票復活、cleanup_withdrawn 誤刪有效票。
+ * 5. 獨立小型圖片集合 `attraction_images/{imageId}`：
+ *    - 以決定性文件 ID `${attractionId}__slot0` / `__slot1` 強制單一景點最多 2 張使用者上傳圖。
+ *    - 強制驗證擁有者、景點關聯、實際容量上限（<= 112,640 bytes / 110 KiB）、Base64 DataURL 長度上限（<= 150,211 字元）、
+ *      長邊尺寸（width/height <= 800）與格式前綴（僅限 jpeg/png/webp，禁 svg）。
+ */
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    /* ================= 共用身分與輔助函式 ================= */
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.enabled == true;
+    }
+
+    function isActiveParticipant() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isDisabled == false;
+    }
+
+    function isVotingOpen() {
+      let sRef = /databases/$(database)/documents/settings/general;
+      return exists(sRef)
+        && get(sRef).data.manualClosed == false
+        && get(sRef).data.deadlineAt is timestamp
+        && request.time < get(sRef).data.deadlineAt;
+    }
+
+    function maxVotesAllowed() {
+      let sRef = /databases/$(database)/documents/settings/general;
+      return exists(sRef) && get(sRef).data.maxVotes is int && get(sRef).data.maxVotes >= 1 && get(sRef).data.maxVotes <= 20
+        ? get(sRef).data.maxVotes
+        : 7;
+    }
+
+    function isSafeUrlOrEmpty(v) {
+      return v is string && (v == '' || (v.size() <= 500 && v.matches('^https?://[^\\s<>"]+$')));
+    }
+
+    // 確保景點主文件內每筆 photo 物件不含使用者上傳的原始 JPEG/PNG/WebP Base64（圖片須存於 attraction_images）
+    function isCleanPhoto(p) {
+      return p is map
+        && p.imageType in ['real', 'ai', 'icon_cover', 'placeholder']
+        && (!('url' in p) || (p.url is string && p.url.size() <= 12000 && !p.url.matches('^data:image/(jpeg|jpg|png|webp).*')))
+        && (!('imageDocId' in p) || (p.imageDocId is string && p.imageDocId.size() <= 100));
+    }
+
+    function hasValidPhotos(photos) {
+      return photos is list
+        && photos.size() >= 1 && photos.size() <= 5
+        && isCleanPhoto(photos[0])
+        && (photos.size() < 2 || isCleanPhoto(photos[1]))
+        && (photos.size() < 3 || isCleanPhoto(photos[2]))
+        && (photos.size() < 4 || isCleanPhoto(photos[3]))
+        && (photos.size() < 5 || isCleanPhoto(photos[4]));
+    }
+
+    // 精簡高效的景點核心欄位驗證（保持在 Firestore 1000 表達式上限內且不減損任何安全性）
+    function isValidAttractionCore(d) {
+      return d.id is string && d.id.size() >= 1 && d.id.size() <= 80
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 80
+        && d.county in ['台中市', '彰化縣', '南投縣', '其他中部縣市']
+        && d.category in ['主題樂園', '博物館與科普', '親子生態農莊', '室內遊樂與木育', '都會公園綠地', '觀光工廠與手作', '萌寵動物互動', '其他類型']
+        && d.indoorOutdoor in ['室內', '戶外', '室內外皆有', '待查證', '尚未補充']
+        && hasValidPhotos(d.photos)
+        && d.highlights is string && d.highlights.size() <= 500
+        && d.officialUrl is string && isSafeUrlOrEmpty(d.officialUrl)
+        && d.googleMapsUrl is string && isSafeUrlOrEmpty(d.googleMapsUrl)
+        && d.blogUrl is string && isSafeUrlOrEmpty(d.blogUrl)
+        && d.recommendedByUid is string && d.recommendedByUid.size() <= 128
+        && d.recommendedByName is string && d.recommendedByName.size() >= 1 && d.recommendedByName.size() <= 40
+        && d.isInitial is bool
+        && d.status in ['active', 'disabled', 'deleted']
+        && d.isFinalSelected is bool
+        && d.voteCount is int && d.voteCount >= 0
+        && d.voteEpoch is int && d.voteEpoch >= 1
+        && d.deletedVoteCount is int && d.deletedVoteCount >= 0
+        && d.keys().size() <= 50;
+    }
+
+    function isValidAttractionUpdateVote(attractionId, isAdd) {
+      let uid = request.auth.uid;
+      let vPath = /databases/$(database)/documents/votes/$(uid);
+      let vAfter = getAfter(vPath).data;
+      let expectedCount = isAdd ? resource.data.voteCount + 1 : resource.data.voteCount - 1;
+      return isActiveParticipant()
+        && isVotingOpen()
+        && resource.data.status == 'active'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['voteCount', 'updatedAt'])
+        && request.resource.data.voteCount is int
+        && request.resource.data.voteCount == expectedCount
+        && request.resource.data.voteCount >= 0
+        && request.resource.data.updatedAt == request.time
+        && existsAfter(vPath)
+        && vAfter.lastMutatedAttractionId == attractionId
+        && vAfter.lastMutationType == (isAdd ? 'add' : 'remove')
+        && (isAdd
+          ? (
+            (attractionId in vAfter.selectedIds)
+            && (!exists(vPath)
+              ? vAfter.mutationNonce == 1
+              : (!(attractionId in get(vPath).data.selectedIds) && vAfter.mutationNonce == get(vPath).data.mutationNonce + 1))
+          )
+          : (
+            exists(vPath)
+            && (attractionId in get(vPath).data.selectedIds)
+            && !(attractionId in vAfter.selectedIds)
+            && vAfter.mutationNonce == get(vPath).data.mutationNonce + 1
+          )
+        );
+    }
+
+    function isValidVoteUpdate(uid) {
+      let d = request.resource.data;
+      let old = resource.data;
+      let targetId = d.lastMutatedAttractionId;
+      let aPath = /databases/$(database)/documents/attractions/$(targetId);
+      let newSet = d.selectedIds.toSet();
+      let oldSet = old.selectedIds.toSet();
+      let epochsDiff = d.selectedEpochs.diff(old.selectedEpochs);
+
+      return isOwner(uid)
+        && isActiveParticipant()
+        && d.keys().hasOnly([
+          'uid', 'selectedIds', 'selectedEpochs',
+          'lastMutatedAttractionId', 'lastMutationType', 'mutationNonce', 'updatedAt'
+        ])
+        && d.uid == uid
+        && d.mutationNonce is int && d.mutationNonce == old.mutationNonce + 1
+        && targetId is string && targetId.size() >= 1 && targetId.size() <= 80
+        && d.selectedIds is list
+        && newSet.size() == d.selectedIds.size()
+        && d.selectedEpochs is map
+        && newSet == d.selectedEpochs.keys().toSet()
+        && d.updatedAt == request.time
+        && (
+          // (A) 新增一票
+          (
+            d.lastMutationType == 'add'
+            && isVotingOpen()
+            && !(targetId in old.selectedIds)
+            && (targetId in d.selectedIds)
+            && d.selectedIds.size() == old.selectedIds.size() + 1
+            && d.selectedIds.size() <= maxVotesAllowed()
+            && newSet.difference(oldSet) == [targetId].toSet()
+            && oldSet.difference(newSet).size() == 0
+            && epochsDiff.addedKeys().hasOnly([targetId])
+            && epochsDiff.removedKeys().size() == 0
+            && epochsDiff.changedKeys().size() == 0
+            && exists(aPath)
+            && get(aPath).data.status == 'active'
+            && d.selectedEpochs[targetId] == get(aPath).data.voteEpoch
+            && getAfter(aPath).data.voteCount == get(aPath).data.voteCount + 1
+          )
+          ||
+          // (B) 取消一票
+          (
+            d.lastMutationType == 'remove'
+            && isVotingOpen()
+            && (targetId in old.selectedIds)
+            && !(targetId in d.selectedIds)
+            && d.selectedIds.size() == old.selectedIds.size() - 1
+            && oldSet.difference(newSet) == [targetId].toSet()
+            && newSet.difference(oldSet).size() == 0
+            && epochsDiff.removedKeys().hasOnly([targetId])
+            && epochsDiff.addedKeys().size() == 0
+            && epochsDiff.changedKeys().size() == 0
+            && exists(aPath)
+            && get(aPath).data.status == 'active'
+            && old.selectedEpochs[targetId] == get(aPath).data.voteEpoch
+            && getAfter(aPath).data.voteCount == get(aPath).data.voteCount - 1
+            && getAfter(aPath).data.voteCount >= 0
+          )
+          ||
+          // (C) 清理已撤回（deleted）或已過期版本（voteEpoch 不符）的失效選票
+          (
+            d.lastMutationType == 'cleanup_withdrawn'
+            && (targetId in old.selectedIds)
+            && !(targetId in d.selectedIds)
+            && d.selectedIds.size() == old.selectedIds.size() - 1
+            && oldSet.difference(newSet) == [targetId].toSet()
+            && newSet.difference(oldSet).size() == 0
+            && epochsDiff.removedKeys().hasOnly([targetId])
+            && epochsDiff.addedKeys().size() == 0
+            && epochsDiff.changedKeys().size() == 0
+            && (
+              !exists(aPath)
+              || get(aPath).data.status == 'deleted'
+              || get(aPath).data.voteEpoch != old.selectedEpochs[targetId]
+            )
+          )
+        );
+    }
+
+    function isValidImagePayload(d) {
+      return d.keys().hasOnly([
+          'imageId', 'attractionId', 'slotIndex', 'ownerUid',
+          'imageType', 'dataUrl', 'width', 'height', 'compressedBytes',
+          'rightsConfirmed', 'createdAt', 'updatedAt'
+        ])
+        && d.slotIndex in [0, 1]
+        && d.attractionId is string && d.attractionId.size() >= 1 && d.attractionId.size() <= 80
+        && ((d.slotIndex == 0 && d.imageId == d.attractionId + '__slot0')
+          || (d.slotIndex == 1 && d.imageId == d.attractionId + '__slot1'))
+        && d.imageType in ['real', 'ai']
+        && d.rightsConfirmed == true
+        && d.dataUrl is string
+        && d.dataUrl.size() > 30 && d.dataUrl.size() <= 150211
+        && d.dataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$')
+        && d.width is int && d.width >= 1 && d.width <= 800
+        && d.height is int && d.height >= 1 && d.height <= 800
+        && d.compressedBytes is int && d.compressedBytes >= 1 && d.compressedBytes <= 112640
+        && d.updatedAt == request.time;
+    }
+
+    /* ================= 1. admins/{uid} ================= */
+    match /admins/{uid} {
+      allow get: if isOwner(uid);
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    /* ================= 2. settings/general ================= */
+    match /settings/{docId} {
+      allow get: if isSignedIn() && docId == 'general';
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && docId == 'general'
+        && request.resource.data.keys().hasOnly([
+          'deadlineAt', 'manualClosed', 'maxVotes', 'gasEndpoint', 'initializedAt', 'updatedAt'
+        ])
+        && request.resource.data.deadlineAt is timestamp
+        && request.resource.data.manualClosed is bool
+        && request.resource.data.maxVotes is int
+        && request.resource.data.maxVotes >= 1 && request.resource.data.maxVotes <= 20
+        && isSafeUrlOrEmpty(request.resource.data.gasEndpoint)
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    /* ================= 3. users/{uid} ================= */
+    match /users/{uid} {
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly([
+          'uid', 'displayName', 'authProvider', 'isDisabled',
+          'isSelectionConfirmed', 'selectionConfirmedAt',
+          'lastViewedNewAt', 'readAttractionNoticeIds', 'dismissedWithdrawalIds',
+          'createdAt', 'lastSeenAt', 'updatedAt'
+        ])
+        && request.resource.data.uid == uid
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() >= 1 && request.resource.data.displayName.size() <= 30
+        && request.resource.data.authProvider in ['anonymous', 'google']
+        && request.resource.data.isDisabled == false
+        && request.resource.data.isSelectionConfirmed == false
+        && request.resource.data.selectionConfirmedAt == null
+        && request.resource.data.lastViewedNewAt == request.time
+        && request.resource.data.readAttractionNoticeIds is list && request.resource.data.readAttractionNoticeIds.size() == 0
+        && request.resource.data.dismissedWithdrawalIds is list && request.resource.data.dismissedWithdrawalIds.size() == 0
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.lastSeenAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if (
+          isOwner(uid)
+          && resource.data.isDisabled == false
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'displayName', 'authProvider',
+            'isSelectionConfirmed', 'selectionConfirmedAt',
+            'lastViewedNewAt', 'readAttractionNoticeIds', 'dismissedWithdrawalIds',
+            'lastSeenAt', 'updatedAt'
+          ])
+          && request.resource.data.displayName is string
+          && request.resource.data.displayName.size() >= 1 && request.resource.data.displayName.size() <= 30
+          && request.resource.data.authProvider in ['anonymous', 'google']
+          && request.resource.data.isSelectionConfirmed is bool
+          && (
+            (request.resource.data.isSelectionConfirmed == false && request.resource.data.selectionConfirmedAt == null)
+            || (request.resource.data.isSelectionConfirmed == true && (
+              request.resource.data.selectionConfirmedAt == request.time
+              || request.resource.data.selectionConfirmedAt == resource.data.selectionConfirmedAt
+            ))
+          )
+          && request.resource.data.lastViewedNewAt is timestamp
+          && request.resource.data.readAttractionNoticeIds is list && request.resource.data.readAttractionNoticeIds.size() <= 100
+          && request.resource.data.dismissedWithdrawalIds is list && request.resource.data.dismissedWithdrawalIds.size() <= 100
+          && request.resource.data.updatedAt == request.time
+        ) || (
+          isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isDisabled', 'updatedAt'])
+          && request.resource.data.isDisabled is bool
+          && request.resource.data.updatedAt == request.time
+        );
+
+      allow delete: if false;
+    }
+
+    /* ================= 4. votes/{uid} ================= */
+    match /votes/{uid} {
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow delete: if false;
+
+      allow create: if isOwner(uid)
+        && isActiveParticipant()
+        && isVotingOpen()
+        && request.resource.data.keys().hasOnly([
+          'uid', 'selectedIds', 'selectedEpochs',
+          'lastMutatedAttractionId', 'lastMutationType', 'mutationNonce', 'updatedAt'
+        ])
+        && request.resource.data.uid == uid
+        && request.resource.data.mutationNonce == 1
+        && request.resource.data.lastMutationType == 'add'
+        && request.resource.data.lastMutatedAttractionId is string
+        && request.resource.data.lastMutatedAttractionId.size() >= 1
+        && request.resource.data.selectedIds is list
+        && request.resource.data.selectedIds.size() == 1
+        && request.resource.data.selectedIds[0] == request.resource.data.lastMutatedAttractionId
+        && request.resource.data.selectedEpochs is map
+        && request.resource.data.selectedEpochs.keys().hasOnly([request.resource.data.lastMutatedAttractionId])
+        && exists(/databases/$(database)/documents/attractions/$(request.resource.data.lastMutatedAttractionId))
+        && get(/databases/$(database)/documents/attractions/$(request.resource.data.lastMutatedAttractionId)).data.status == 'active'
+        && request.resource.data.selectedEpochs[request.resource.data.lastMutatedAttractionId]
+            == get(/databases/$(database)/documents/attractions/$(request.resource.data.lastMutatedAttractionId)).data.voteEpoch
+        && getAfter(/databases/$(database)/documents/attractions/$(request.resource.data.lastMutatedAttractionId)).data.voteCount
+            == get(/databases/$(database)/documents/attractions/$(request.resource.data.lastMutatedAttractionId)).data.voteCount + 1
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isValidVoteUpdate(uid);
+    }
+
+    /* ================= 5. attractions/{attractionId} ================= */
+    match /attractions/{attractionId} {
+      allow read: if isSignedIn();
+      allow delete: if false;
+
+      allow create: if request.resource.data.id == attractionId
+        && isValidAttractionCore(request.resource.data)
+        && request.resource.data.status == 'active'
+        && request.resource.data.voteCount == 0
+        && request.resource.data.voteEpoch == 1
+        && request.resource.data.isFinalSelected == false
+        && request.resource.data.deletedAt == null
+        && request.resource.data.deletedByUid == null
+        && request.resource.data.deletedByName == null
+        && request.resource.data.deletedVoteCount == 0
+        && request.resource.data.restoredAt == null
+        && request.resource.data.restoredByUid == null
+        && request.resource.data.updatedAt == request.time
+        && (
+          (isAdmin() && request.resource.data.recommendedAt is timestamp)
+          || (
+            isActiveParticipant()
+            && isVotingOpen()
+            && request.resource.data.isInitial == false
+            && request.resource.data.recommendedByUid == request.auth.uid
+            && request.resource.data.recommendedAt == request.time
+          )
+        );
+
+      allow update: if (
+          // (A) 原子性投票 +1
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['voteCount', 'updatedAt'])
+          && request.resource.data.voteCount == resource.data.voteCount + 1
+          && isValidAttractionUpdateVote(attractionId, true)
+        ) || (
+          // (B) 原子性取消投票 -1
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['voteCount', 'updatedAt'])
+          && request.resource.data.voteCount == resource.data.voteCount - 1
+          && isValidAttractionUpdateVote(attractionId, false)
+        ) || (
+          // (C) 原推薦者於截止前軟刪除（撤回）自己推薦的景點
+          resource.data.recommendedByUid == request.auth.uid
+          && resource.data.isInitial == false
+          && resource.data.status == 'active'
+          && request.resource.data.status == 'deleted'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'voteCount', 'deletedAt', 'deletedByUid', 'deletedByName', 'deletedVoteCount', 'updatedAt'
+          ])
+          && isActiveParticipant()
+          && isVotingOpen()
+          && request.resource.data.voteCount == 0
+          && request.resource.data.deletedVoteCount == resource.data.voteCount
+          && request.resource.data.deletedAt == request.time
+          && request.resource.data.deletedByUid == request.auth.uid
+          && request.resource.data.deletedByName is string && request.resource.data.deletedByName.size() >= 1 && request.resource.data.deletedByName.size() <= 40
+          && request.resource.data.updatedAt == request.time
+        ) || (
+          // (D) 原推薦者編輯自己推薦的有效景點內容（禁止碰觸系統、票數、狀態或管理欄位）
+          resource.data.recommendedByUid == request.auth.uid
+          && resource.data.isInitial == false
+          && resource.data.status == 'active'
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'id', 'isInitial', 'status', 'isFinalSelected', 'voteCount', 'voteEpoch',
+            'recommendedByUid', 'recommendedByName', 'recommendedAt',
+            'deletedAt', 'deletedByUid', 'deletedByName', 'deletedVoteCount',
+            'restoredAt', 'restoredByUid'
+          ])
+          && isActiveParticipant()
+          && isValidAttractionCore(request.resource.data)
+          && request.resource.data.updatedAt == request.time
+        ) || (
+          // (E) 管理者管理操作（初始景點禁止設為 deleted；恢復必設 voteCount=0 且 voteEpoch+1）
+          isAdmin()
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.isInitial == resource.data.isInitial
+          && request.resource.data.recommendedByUid == resource.data.recommendedByUid
+          && isValidAttractionCore(request.resource.data)
+          && request.resource.data.updatedAt == request.time
+          && !(resource.data.isInitial == true && request.resource.data.status == 'deleted')
+          && (
+            (resource.data.status != 'deleted' && request.resource.data.status == 'deleted'
+              && request.resource.data.voteCount == 0
+              && request.resource.data.deletedVoteCount == resource.data.voteCount
+              && request.resource.data.deletedAt == request.time
+              && request.resource.data.deletedByUid == request.auth.uid)
+            || (resource.data.status == 'deleted' && request.resource.data.status == 'active'
+              && request.resource.data.voteCount == 0
+              && request.resource.data.voteEpoch == resource.data.voteEpoch + 1
+              && request.resource.data.restoredAt == request.time
+              && request.resource.data.restoredByUid == request.auth.uid)
+            || (request.resource.data.status != 'deleted' && resource.data.status != 'deleted'
+              && request.resource.data.voteCount == resource.data.voteCount
+              && request.resource.data.voteEpoch == resource.data.voteEpoch)
+          )
+        );
+    }
+
+    /* ================= 6. attraction_images/{imageId} ================= */
+    match /attraction_images/{imageId} {
+      allow read: if isSignedIn();
+
+      allow create: if (isActiveParticipant() || isAdmin())
+        && request.resource.data.imageId == imageId
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && isValidImagePayload(request.resource.data)
+        && existsAfter(/databases/$(database)/documents/attractions/$(request.resource.data.attractionId))
+        && (
+          isAdmin()
+          || getAfter(/databases/$(database)/documents/attractions/$(request.resource.data.attractionId)).data.recommendedByUid == request.auth.uid
+        );
+
+      allow update: if ((isActiveParticipant() && resource.data.ownerUid == request.auth.uid) || isAdmin())
+        && request.resource.data.imageId == resource.data.imageId
+        && request.resource.data.attractionId == resource.data.attractionId
+        && request.resource.data.slotIndex == resource.data.slotIndex
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && isValidImagePayload(request.resource.data);
+
+      allow delete: if (isActiveParticipant() && resource.data.ownerUid == request.auth.uid) || isAdmin();
+    }
+
+    /* ================= 預設全面拒絕其他未知集合 ================= */
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

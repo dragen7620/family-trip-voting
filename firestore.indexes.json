@@ -1,0 +1,27 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "attractions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "recommendedAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "attractions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "recommendedByUid", "order": "ASCENDING" },
+        { "fieldPath": "recommendedAt", "order": "DESCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": [
+    {
+      "collectionGroup": "attraction_images",
+      "fieldPath": "dataUrl",
+      "indexes": []
+    }
+  ]
+}

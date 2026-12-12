@@ -1,0 +1,65 @@
+# ============================================================
+# 中部3天2夜小旅行 V3.0.1 — Git 安全忽略規則（.gitignore）
+# 原則：嚴格排除私人備份、稽核報告、投票 CSV、秘密憑證、快取與部署產物；
+#       絕不全面排除 *.json，確保必要公開設定與網站靜態檔正常納入版控。
+# ============================================================
+
+# A. 私人備份、盤點報告與歷史封存（絕不納入公開儲存庫）
+backups/
+reports/
+*.csv
+firestore-backup*.json
+*-backup*.json
+*-export*.json
+*-INCOMPLETE.json
+initial-attractions-baseline.json
+release-baseline-manifest.json
+post-cleanup-verification-summary.json
+step7a-sensitive-data-findings.json
+step7b-change-manifest.json
+step7b-verification-summary.json
+*.sqlite
+*.db
+attraction-ai-images.zip
+
+# B. 私密環境設定檔（嚴禁入庫）
+.env
+.env.*
+
+# C. 秘密金鑰、Service Account、OAuth 與存取憑證（嚴禁入庫）
+*serviceAccount*.json
+*service-account*.json
+*firebase-adminsdk*.json
+client_secret*.json
+*credentials*.json
+*secrets*.json
+*token*.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.secret
+gas/.clasp.json
+
+# D. 套件、Emulator 快取、日誌與 Python 執行環境
+node_modules/
+.firebase/
+*.log
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.tmp
+*.bak
+
+# E. IDE 私人工作區設定與作業系統暫存檔
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# F. 未來 GitHub Actions / GitHub Pages 暫存部署產物目錄
+_site/
+dist-pages/

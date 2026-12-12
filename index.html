@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>中部3天2夜小旅行｜親子冒險景點投票</title>
+  <meta name="description" content="台中、彰化、南投3天2夜親子小旅行：輕鬆探索景點、點愛心立即投票（最多7個）、一鍵推薦口袋名單！" />
+
+  <!-- Open Graph：適合 LINE 群組分享網址 -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="中部3天2夜小旅行｜親子冒險景點投票" />
+  <meta property="og:description" content="輸入暱稱就能開始探險！快來選出最想去的 7 個中部親子景點！" />
+  <meta property="og:locale" content="zh_TW" />
+  <meta name="theme-color" content="#3564AE" />
+  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
+  <link rel="icon" type="image/x-icon" href="./favicon.ico" />
+
+  <link rel="stylesheet" href="./css/tokens.css" />
+  <link rel="stylesheet" href="./css/base.css" />
+  <link rel="stylesheet" href="./css/layout.css" />
+  <link rel="stylesheet" href="./css/components.css" />
+</head>
+<body>
+  <!-- 動態連線與環境狀態條（區分 Firebase 正式雲端、Emulator 與獨立 Mock 開發模式） -->
+  <div id="connection-status-banner" class="mock-banner" role="status" aria-live="polite">
+    <span id="conn-pill" class="mock-banner-pill">V3.0 連線中</span>
+    <span id="conn-text">正在初始化資料服務…</span>
+  </div>
+
+  <!-- 精簡頂部導覽列 -->
+  <header class="site-header">
+    <div class="header-inner">
+      <button type="button" class="brand-btn" data-nav="explore" aria-label="回到探索景點">
+        <span class="brand-logo" aria-hidden="true">
+          <!-- 原創指南針冒險圖示 -->
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9" />
+            <polygon points="16 8 14 14 8 16 10 10 16 8" fill="currentColor" />
+          </svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-title">中部3天2夜小旅行</span>
+          <span class="brand-sub">台中・彰化・南投 親子冒險地圖</span>
+        </span>
+      </button>
+
+      <!-- 桌機導覽選單（一般使用者只顯示 3 個主要功能；管理者多顯示管理後台） -->
+      <nav id="desktop-nav" class="desktop-nav" aria-label="主要導覽選單"></nav>
+
+      <!-- 頂部右側：通知鈴鐺 + 個人暱稱身分入口 -->
+      <div class="header-actions">
+        <button type="button" id="notif-bell-btn" class="icon-btn" aria-label="新景點通知" title="新景點通知">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+            <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+          </svg>
+          <span id="notif-badge" class="notif-badge" hidden>0</span>
+        </button>
+
+        <button type="button" id="account-switch-btn" class="account-trigger" aria-label="個人身分設定">
+          <span id="account-avatar" class="account-avatar">探</span>
+          <span id="account-name" class="account-name">輸入暱稱</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 7 顆愛心計票條 + 精簡截止倒數（僅於已進入探險後顯示） -->
+    <div id="heart-bar-wrap" class="heart-bar-wrap" hidden>
+      <div class="heart-bar-inner">
+        <button type="button" id="heart-bar-btn" class="hearts-cluster" title="檢視我的投票" aria-label="目前愛心票數">
+          <span id="hearts-icons" style="display:inline-flex;align-items:center;gap:3px;"></span>
+          <span id="hearts-count-text" class="hearts-count-text">0/7</span>
+        </button>
+        <div id="header-deadline-chip" class="deadline-chip">⏰ 計算中…</div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主內容容器 -->
+  <main id="app-main" class="main-container" tabindex="-1"></main>
+
+  <!-- 手機版固定底部導覽列（一般使用者只保留 3 個主要功能：探索景點、我的投票、推薦景點） -->
+  <nav id="mobile-bottom-nav" class="mobile-bottom-nav" aria-label="手機底部導覽列"></nav>
+
+  <!-- 共用原生彈窗容器 -->
+  <dialog id="app-modal" class="modal-dialog" aria-labelledby="app-modal-title">
+    <div class="modal-header">
+      <h2 id="app-modal-title" class="modal-title">視窗標題</h2>
+      <button type="button" id="app-modal-close" class="icon-btn" aria-label="關閉視窗">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+          <path d="M18 6L6 18M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+    <div id="app-modal-body" class="modal-body"></div>
+    <div id="app-modal-footer" class="modal-footer"></div>
+  </dialog>
+
+  <!-- Toast 輕量提示 -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,399 @@
+/* ==========================================================================
+   版面配置：模擬模式小橫條、極簡頂部導覽、7 顆愛心狀態條、3 項手機底部導覽列
+   ========================================================================== */
+
+/* 第一階段本機模擬模式提醒（精簡不壓迫畫面） */
+.mock-banner {
+  background: var(--color-blue-dark);
+  color: #F4F8FF;
+  font-size: 0.76rem;
+  padding: 5px 12px;
+  text-align: center;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.mock-banner strong {
+  color: var(--color-yellow);
+}
+
+.mock-banner-pill {
+  background: rgba(255, 203, 5, 0.22);
+  color: var(--color-yellow);
+  padding: 1px 8px;
+  border-radius: var(--radius-full);
+  font-weight: 800;
+  font-size: 0.72rem;
+}
+
+/* 頂部導覽列 */
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 900;
+  background: rgba(255, 249, 232, 0.95);
+  backdrop-filter: blur(8px);
+  border-bottom: 1.5px solid var(--color-border);
+}
+
+.header-inner {
+  max-width: var(--container-max);
+  margin: 0 auto;
+  padding: 0 12px;
+  min-height: var(--header-height);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.brand-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: none;
+  padding: 4px 0;
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+}
+
+.brand-logo {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--color-yellow);
+  color: var(--color-blue-dark);
+  border: 2px solid var(--color-blue);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 2px 0 var(--color-blue);
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.brand-title {
+  font-size: 0.96rem;
+  font-weight: 900;
+  color: var(--color-blue-dark);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.brand-sub {
+  font-size: 0.72rem;
+  color: var(--color-text-muted);
+  display: none;
+}
+
+@media (min-width: 560px) {
+  .brand-title {
+    font-size: 1.04rem;
+  }
+  .brand-sub {
+    display: block;
+  }
+}
+
+/* 桌機導覽選單（僅 3 個主要功能，管理者另顯示管理後台） */
+.desktop-nav {
+  display: none;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (min-width: 900px) {
+  .desktop-nav {
+    display: flex;
+  }
+}
+
+.nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 15px;
+  border-radius: var(--radius-full);
+  border: 2px solid transparent;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-weight: 800;
+  font-size: 0.92rem;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+  white-space: nowrap;
+}
+
+.nav-link:hover {
+  background: var(--color-surface);
+  color: var(--color-blue);
+}
+
+.nav-link.active {
+  background: var(--color-blue);
+  color: #FFFFFF;
+}
+
+.nav-link.nav-admin {
+  color: var(--color-red-dark);
+}
+
+.nav-link.nav-admin.active {
+  background: var(--color-red);
+  color: #FFFFFF;
+}
+
+/* 頂部右側工具區（簡單通知入口 + 個人身分暱稱按鈕） */
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.notif-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: var(--radius-full);
+  background: var(--color-red);
+  color: #FFFFFF;
+  font-size: 0.7rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--color-cream);
+}
+
+.account-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 5px;
+  min-height: 40px;
+  border-radius: var(--radius-full);
+  border: 1.5px solid var(--color-border-strong);
+  background: var(--color-surface);
+  cursor: pointer;
+  max-width: 114px;
+}
+
+@media (min-width: 440px) {
+  .account-trigger {
+    max-width: 156px;
+  }
+}
+
+.account-trigger:hover {
+  border-color: var(--color-blue);
+  background: var(--color-blue-tint);
+}
+
+.account-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-full);
+  background: var(--color-green);
+  color: #FFFFFF;
+  font-size: 0.82rem;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.account-avatar.is-admin {
+  background: var(--color-red);
+}
+
+.account-name {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 頂部 7 顆愛心計票條（黏附於導覽列下方，讓選票進度一眼看懂） */
+.heart-bar-wrap {
+  background: var(--color-surface);
+  border-bottom: 1.5px solid var(--color-border);
+}
+
+.heart-bar-inner {
+  max-width: var(--container-max);
+  margin: 0 auto;
+  padding: 8px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hearts-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--color-red-tint);
+  border: 1.5px solid #FAD2D2;
+  padding: 4px 12px;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+}
+
+.hearts-cluster:hover {
+  background: #FDE7E7;
+}
+
+.heart-icon {
+  width: 17px;
+  height: 17px;
+  transition: transform 160ms ease;
+}
+
+.heart-icon.filled {
+  color: var(--color-red);
+  transform: scale(1.06);
+}
+
+.heart-icon.empty {
+  color: #DECACA;
+}
+
+.hearts-count-text {
+  font-size: 0.82rem;
+  font-weight: 900;
+  color: var(--color-red-dark);
+  margin-left: 3px;
+}
+
+.deadline-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--color-blue-dark);
+  background: var(--color-blue-tint);
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+}
+
+.deadline-chip.closed {
+  background: var(--color-red-soft);
+  color: var(--color-red-dark);
+}
+
+/* 主內容區 */
+.main-container {
+  max-width: var(--container-max);
+  margin: 0 auto;
+  padding: 14px 12px calc(var(--bottom-nav-height) + 28px);
+}
+
+@media (min-width: 768px) {
+  .main-container {
+    padding: 20px 20px calc(var(--bottom-nav-height) + 32px);
+  }
+}
+
+@media (min-width: 900px) {
+  .main-container {
+    padding: 22px 24px 48px;
+  }
+}
+
+/* 手機版固定底部導覽列（一般使用者僅 3 大按鈕，好點擊不擁擠） */
+.mobile-bottom-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 950;
+  background: rgba(255, 255, 255, 0.97);
+  backdrop-filter: blur(10px);
+  border-top: 2px solid var(--color-border);
+  box-shadow: 0 -4px 16px rgba(53, 100, 174, 0.08);
+  display: flex;
+  align-items: stretch;
+  justify-content: space-around;
+  min-height: var(--bottom-nav-height);
+  padding: 5px 8px env(safe-area-inset-bottom, 5px);
+  gap: 6px;
+}
+
+@media (min-width: 900px) {
+  .mobile-bottom-nav {
+    display: none;
+  }
+}
+
+.bottom-nav-item {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 6px 4px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 0.76rem;
+  font-weight: 800;
+  cursor: pointer;
+  position: relative;
+  border-radius: var(--radius-md);
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.bottom-nav-item.active {
+  color: var(--color-blue-dark);
+  background: var(--color-yellow-soft);
+}
+
+.bottom-nav-item.nav-admin.active {
+  color: var(--color-red-dark);
+  background: var(--color-red-soft);
+}
+
+.bottom-nav-badge {
+  position: absolute;
+  top: 4px;
+  right: calc(50% - 22px);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-full);
+  background: var(--color-red);
+  color: #FFFFFF;
+  font-size: 0.68rem;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.section-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}

@@ -1,0 +1,977 @@
+/* ==========================================================================
+   V2.1 功能元件樣式：歡迎探險頁、雙欄景點卡、我的投票、單框推薦、管理後台
+   ========================================================================== */
+
+/* ===== 首次開啟：親子冒險暱稱歡迎卡片 ===== */
+.onboarding-wrap {
+  max-width: 480px;
+  margin: 18px auto 24px;
+}
+
+.onboarding-card {
+  background: var(--color-surface);
+  border: 2px solid var(--color-border);
+  border-radius: 28px;
+  padding: 28px 22px;
+  box-shadow: var(--shadow-md);
+  text-align: center;
+}
+
+.onboarding-badge {
+  width: 74px;
+  height: 74px;
+  margin: 0 auto 14px;
+  border-radius: 24px;
+  background: linear-gradient(145deg, var(--color-yellow), #FFE066);
+  border: 3px solid var(--color-blue);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-blue-dark);
+  box-shadow: 0 5px 0 var(--color-blue);
+}
+
+.onboarding-title {
+  font-size: 1.5rem;
+  font-weight: 900;
+  color: var(--color-blue-dark);
+  margin-bottom: 8px;
+}
+
+.onboarding-desc {
+  color: var(--color-text-secondary);
+  font-size: 0.94rem;
+  margin-bottom: 18px;
+}
+
+/* ===== 探索頁頂部精簡篩選條 ===== */
+.explore-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.county-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: center;
+}
+
+.pill-btn {
+  padding: 7px 14px;
+  min-height: 38px;
+  border-radius: var(--radius-full);
+  border: 2px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-weight: 800;
+  font-size: 0.88rem;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.pill-btn:hover {
+  border-color: var(--color-blue);
+  color: var(--color-blue);
+}
+
+.pill-btn.active {
+  background: var(--color-blue);
+  border-color: var(--color-blue);
+  color: #FFFFFF;
+}
+
+.sort-and-adv-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sort-tabs {
+  display: inline-flex;
+  background: var(--color-surface);
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: var(--radius-full);
+  padding: 3px;
+  gap: 2px;
+}
+
+.sort-tab {
+  border: none;
+  background: transparent;
+  padding: 5px 12px;
+  border-radius: var(--radius-full);
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.sort-tab.active {
+  background: var(--color-yellow);
+  color: #2B2400;
+}
+
+.adv-filter-panel {
+  background: var(--color-surface);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+}
+
+.filter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (min-width: 720px) {
+  .filter-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.filter-item label {
+  display: block;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--color-text-secondary);
+  margin-bottom: 4px;
+}
+
+.filter-item .select {
+  padding: 7px 10px;
+  font-size: 0.84rem;
+}
+
+/* ===== 新景點提醒條 ===== */
+.new-spot-banner {
+  background: linear-gradient(90deg, var(--color-yellow-soft), #FFF3D1);
+  border: 2px solid var(--color-yellow-dark);
+  border-radius: var(--radius-md);
+  padding: 11px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* ===== 景點探索卡片網格（手機優先雙欄，窄螢幕自動單欄，電腦 3 欄） ===== */
+.attractions-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 360px) {
+  .attractions-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+
+@media (min-width: 720px) {
+  .attractions-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+
+.attraction-card {
+  background: var(--color-surface);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  transition: transform var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.attraction-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.attraction-card.is-voted {
+  border-color: var(--color-red);
+  box-shadow: 0 6px 18px rgba(238, 83, 80, 0.16);
+}
+
+.attraction-thumb {
+  position: relative;
+  aspect-ratio: 16 / 11;
+  background: var(--color-blue-tint);
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.attraction-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.thumb-top-left {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.thumb-top-right {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  display: flex;
+  gap: 4px;
+}
+
+.new-pill {
+  background: var(--color-red);
+  color: #FFFFFF;
+  font-size: 0.68rem;
+  font-weight: 900;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  letter-spacing: 0.04em;
+  box-shadow: 0 2px 6px rgba(209, 58, 55, 0.35);
+}
+
+.vote-live-chip {
+  position: absolute;
+  bottom: 7px;
+  left: 7px;
+  background: rgba(31, 43, 61, 0.86);
+  color: #FFFFFF;
+  padding: 3px 9px;
+  border-radius: var(--radius-full);
+  font-size: 0.74rem;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.ai-image-badge {
+  position: absolute;
+  bottom: 7px;
+  right: 7px;
+  background: rgba(31, 43, 61, 0.76);
+  color: #FFF9E8;
+  border: 1px solid rgba(255, 249, 232, 0.35);
+  backdrop-filter: blur(2px);
+  padding: 2px 7px;
+  border-radius: var(--radius-full);
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.3;
+  pointer-events: none;
+}
+
+.ai-disclaimer-box {
+  background: var(--color-yellow-tint);
+  border: 1.5px solid #F0D676;
+  color: #6B4D00;
+  border-radius: 10px;
+  padding: 7px 11px;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.attraction-body {
+  padding: 10px 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 auto;
+  cursor: pointer;
+}
+
+@media (min-width: 720px) {
+  .attraction-body {
+    padding: 14px 15px 10px;
+    gap: 6px;
+  }
+}
+
+.attraction-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 900;
+  color: var(--color-blue-dark);
+  line-height: 1.28;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+@media (min-width: 720px) {
+  .attraction-title {
+    font-size: 1.08rem;
+  }
+}
+
+.attraction-feature {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--color-text-secondary);
+  line-height: 1.38;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+@media (min-width: 720px) {
+  .attraction-feature {
+    font-size: 0.86rem;
+  }
+}
+
+.attraction-family-tag {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--color-green-dark);
+  background: var(--color-green-tint);
+  padding: 3px 7px;
+  border-radius: 8px;
+  margin-top: auto;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.attraction-footer {
+  padding: 8px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+@media (min-width: 720px) {
+  .attraction-footer {
+    padding: 10px 15px 14px;
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+.vote-toggle-btn {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 10px;
+  font-size: 0.84rem;
+}
+
+@media (min-width: 720px) {
+  .vote-toggle-btn {
+    min-height: 42px;
+    font-size: 0.9rem;
+  }
+}
+
+/* ===== 景點詳情彈窗相簿與欄位 ===== */
+.photo-gallery {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.photo-main {
+  position: relative;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1.5px solid var(--color-border);
+  aspect-ratio: 16 / 10;
+  background: var(--color-blue-tint);
+}
+
+.photo-main img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.photo-thumbs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 8px;
+}
+
+.photo-thumb-btn {
+  padding: 0;
+  border: 2.5px solid transparent;
+  border-radius: 10px;
+  overflow: hidden;
+  cursor: pointer;
+  background: none;
+  aspect-ratio: 16 / 10;
+}
+
+.photo-thumb-btn.active {
+  border-color: var(--color-blue);
+}
+
+.detail-section {
+  margin-top: 14px;
+}
+
+.detail-section h4 {
+  margin: 0 0 8px;
+  font-size: 0.95rem;
+  color: var(--color-blue-dark);
+  padding-bottom: 5px;
+  border-bottom: 2px solid var(--color-blue-soft);
+}
+
+.detail-dl {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px 12px;
+  margin: 0;
+}
+
+@media (min-width: 600px) {
+  .detail-dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.detail-row {
+  background: var(--color-cream);
+  padding: 8px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+}
+
+.detail-row dt {
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--color-text-muted);
+  margin-bottom: 2px;
+}
+
+.detail-row dd {
+  margin: 0;
+  font-size: 0.89rem;
+  color: var(--color-text-primary);
+  word-break: break-word;
+}
+
+/* ===== 我的投票頁面 ===== */
+.my-vote-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--color-border);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-xs);
+}
+
+.my-vote-thumb {
+  width: 78px;
+  height: 56px;
+  border-radius: 12px;
+  object-fit: cover;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.confirm-done-box {
+  background: linear-gradient(135deg, var(--color-green-tint), var(--color-yellow-tint));
+  border: 2px solid var(--color-green);
+  border-radius: var(--radius-lg);
+  padding: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* ===== 推薦景點（單一主輸入框 + 預覽卡片） ===== */
+.recommend-hero-box {
+  background: var(--color-surface);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  box-shadow: var(--shadow-sm);
+}
+
+.preview-card {
+  background: var(--color-blue-tint);
+  border: 2px solid #B5CEEE;
+  border-radius: var(--radius-lg);
+  padding: 18px;
+}
+
+.duplicate-warning {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--color-yellow-tint);
+  border: 1.5px solid var(--color-yellow-dark);
+  color: #6B4D00;
+  font-size: 0.85rem;
+}
+
+/* ===== 管理後台 KPI、排行榜與交叉統計表 ===== */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (min-width: 720px) {
+  .kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.kpi-card {
+  background: var(--color-surface);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  box-shadow: var(--shadow-xs);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.kpi-label {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--color-text-muted);
+}
+
+.kpi-value {
+  font-size: 1.6rem;
+  font-weight: 900;
+  color: var(--color-blue-dark);
+  line-height: 1.15;
+}
+
+.kpi-value.red {
+  color: var(--color-red);
+}
+
+.kpi-value.green {
+  color: var(--color-green-dark);
+}
+
+.admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.tab-btn {
+  padding: 8px 15px;
+  border-radius: var(--radius-full);
+  border: 2px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-weight: 800;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.tab-btn.active {
+  background: var(--color-blue);
+  border-color: var(--color-blue);
+  color: #FFFFFF;
+}
+
+.results-layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+
+@media (min-width: 880px) {
+  .results-layout {
+    grid-template-columns: 1.4fr 1fr;
+    align-items: start;
+  }
+}
+
+.rank-item {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--color-border);
+  background: var(--color-cream);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.rank-num {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--color-blue-soft);
+  color: var(--color-blue-dark);
+  font-weight: 900;
+  font-size: 0.85rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.rank-num.top {
+  background: var(--color-yellow);
+  color: #2B2400;
+}
+
+.bar-track {
+  width: 100%;
+  height: 10px;
+  background: var(--color-cream-deep);
+  border-radius: var(--radius-full);
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: linear-gradient(90deg, var(--color-blue), #5A8AD6);
+}
+
+.bar-fill.red {
+  background: linear-gradient(90deg, var(--color-red), #FF827F);
+}
+
+.bar-fill.green {
+  background: linear-gradient(90deg, var(--color-green-dark), var(--color-green));
+}
+
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+  min-width: 660px;
+}
+
+.data-table th,
+.data-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.data-table thead th {
+  background: var(--color-cream);
+  color: var(--color-blue-dark);
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.crosstab-table th.sticky-col,
+.crosstab-table td.sticky-col {
+  position: sticky;
+  left: 0;
+  background: var(--color-surface);
+  z-index: 2;
+  min-width: 165px;
+  max-width: 220px;
+  box-shadow: 2px 0 6px rgba(53, 100, 174, 0.06);
+}
+
+.crosstab-table thead th.sticky-col {
+  background: var(--color-cream);
+  z-index: 3;
+}
+
+.crosstab-table tfoot td {
+  background: var(--color-blue-tint);
+  font-weight: 900;
+  border-top: 2px solid var(--color-blue);
+}
+
+.crosstab-table tfoot td.sticky-col {
+  background: var(--color-blue-tint);
+}
+
+.cell-center {
+  text-align: center !important;
+  vertical-align: middle !important;
+  white-space: nowrap;
+}
+
+.cell-voted {
+  background: var(--color-green-soft);
+  color: var(--color-green-dark);
+  font-weight: 900;
+  font-size: 1.05rem;
+}
+
+.cell-not-selected {
+  color: #AAB4C0;
+}
+
+.cell-not-submitted {
+  background: #F4F2EC;
+  color: #8B877E;
+  font-size: 0.75rem;
+}
+
+/* 開發測試折疊區與通知項目 */
+details.dev-panel {
+  border: 1.5px dashed var(--color-border-strong);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  background: var(--color-cream);
+}
+
+details.dev-panel summary {
+  cursor: pointer;
+  font-weight: 800;
+  font-size: 0.85rem;
+  color: var(--color-text-secondary);
+}
+
+.account-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1.5px solid var(--color-border);
+  background: var(--color-surface);
+  cursor: pointer;
+  text-align: left;
+}
+
+.account-option:hover,
+.account-option.current {
+  border-color: var(--color-blue);
+  background: var(--color-blue-tint);
+}
+
+.notif-item {
+  padding: 12px;
+  border-radius: 14px;
+  border: 1.5px solid var(--color-border);
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.notif-item.unread {
+  background: var(--color-yellow-tint);
+  border-color: var(--color-yellow-dark);
+}
+
+.line-preview-box {
+  background: #F4FBF5;
+  border: 2px solid #9AD6A1;
+  border-radius: var(--radius-md);
+  padding: 14px;
+  font-family: var(--font-sans);
+  font-size: 0.88rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #1B3B1F;
+}
+
+/* V2.3 智慧景點搜尋進度、多候選選擇與圖片上傳區 */
+.enrichment-progress-box {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--color-blue-tint);
+  border: 1.5px solid #B7CCF0;
+}
+
+.enrichment-progress-title {
+  font-weight: 800;
+  font-size: 0.9rem;
+  color: var(--color-blue-dark);
+  margin-bottom: 8px;
+}
+
+.enrichment-step-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.enrichment-step-pill {
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.78);
+  color: var(--color-text-secondary);
+  border: 1px solid var(--color-border);
+}
+
+.enrichment-step-pill.active {
+  background: var(--color-yellow);
+  color: var(--color-blue-dark);
+  border-color: var(--color-yellow-dark);
+}
+
+.enrichment-step-pill.done {
+  background: var(--color-green-soft);
+  color: var(--color-green-dark);
+  border-color: var(--color-green);
+}
+
+.candidate-picker-box {
+  margin-bottom: 12px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--color-cream);
+  border: 1.5px solid var(--color-border-strong);
+}
+
+.candidate-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.candidate-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1.5px solid var(--color-border);
+  background: var(--color-surface);
+  cursor: pointer;
+  text-align: left;
+  max-width: 100%;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.candidate-chip:hover,
+.candidate-chip.active {
+  border-color: var(--color-blue);
+  background: var(--color-blue-tint);
+}
+
+.candidate-snippet {
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+}
+
+.preview-photo-panel {
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: #FFFCF4;
+  border: 1.5px solid var(--color-border);
+}
+
+.preview-photo-stage {
+  position: relative;
+  width: 100%;
+  max-width: 520px;
+  aspect-ratio: 16 / 10;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--color-cream);
+  border: 1.5px solid var(--color-border);
+}
+
+.preview-photo-stage img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.preview-photo-top-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+}
+
+.upload-box {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--color-surface);
+  border: 1.5px dashed var(--color-border-strong);
+}
+
+.upload-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.upload-rights-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.upload-rights-check input {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+
+/* V3.0 連線狀態條（區分 Firebase 雲端連線正常與錯誤狀態） */
+.mock-banner.conn-ok {
+  background: #EDF9EF;
+  color: #1F5626;
+  border-bottom-color: #B6E3BC;
+}
+
+.mock-banner.conn-ok .mock-banner-pill {
+  background: var(--color-green-dark);
+  color: #FFFFFF;
+}
+
+.mock-banner.conn-error {
+  background: #FEF0EF;
+  color: #7A201E;
+  border-bottom-color: #F4B9B7;
+}
+
+.mock-banner.conn-error .mock-banner-pill {
+  background: var(--color-red);
+  color: #FFFFFF;
+}
