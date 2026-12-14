@@ -23,14 +23,25 @@ export function buildCrossTabCsv(matrix) {
 
   const lines = [];
 
+  const nameFreq = new Map();
+  for (const p of participants) {
+    const nm = String(p.displayName || '');
+    nameFreq.set(nm, (nameFreq.get(nm) || 0) + 1);
+  }
+
   const header = [
     '景點名稱',
     '所在縣市',
     '景點來源',
     '景點狀態',
     ...participants.map((p) => {
-      if (!p.hasVoted) return `${p.displayName}（尚未投票）`;
-      return p.isSelectionConfirmed ? `${p.displayName}（已選好）` : p.displayName;
+      const nm = String(p.displayName || '');
+      const shortTag = (nameFreq.get(nm) || 0) > 1 && p.uid
+        ? `[#${String(p.shortUid || p.uid).slice(0, 8)}]`
+        : '';
+      const baseName = `${nm}${shortTag}`;
+      if (!p.hasVoted) return `${baseName}（尚未投票）`;
+      return p.isSelectionConfirmed ? `${baseName}（已選好）` : baseName;
     }),
     '景點總票數'
   ];

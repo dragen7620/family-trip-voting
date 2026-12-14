@@ -1,8 +1,8 @@
 {
   "schemaVersion": "1.0.0",
-  "applicationVersion": "3.0.2",
-  "inventoryRevision": "v3.0.2-2026-12-13",
-  "description": "中部3天2夜小旅行 V3.0.1 GitHub Pages 靜態網站公開部署白名單（僅含網站執行期必要之 51 個靜態檔案，為 git-allowlist.json 之嚴格子集合；不含測試程式、伺服器腳本、GAS、白名單檔案、備份、私人報告或秘密憑證）。",
+  "applicationVersion": "3.0.3",
+  "inventoryRevision": "v3.0.3-2026-12-14",
+  "description": "中部3天2夜小旅行 V3.0.3 GitHub Pages 靜態網站公開部署白名單（僅含網站執行期必要之 51 個靜態檔案，為 git-allowlist.json 之嚴格子集合；不含測試程式、伺服器腳本、GAS、白名單檔案、備份、私人報告或秘密憑證）。",
   "files": [
     { "path": "index.html", "category": "網站資源", "purpose": "網站唯一入口 HTML（Mobile First 響應式結構與 LINE 分享 OG 標籤）" },
     { "path": "favicon.ico", "category": "網站資源", "purpose": "網站書籤與瀏覽器分頁指南針圖示" },

@@ -565,14 +565,19 @@ export class MockStorageAdapter {
     if (!user) {
       throw new Error('找不到指定的模擬身分。');
     }
-    user.lastLoginAt = new Date().toISOString();
+    // 被移除者再次開啟／切回時，絕不自動恢復 isDisabled，亦不篡改最後活動時間
+    if (!user.isDisabled) {
+      user.lastLoginAt = new Date().toISOString();
+    }
     this.state.currentUserUid = user.uid;
-    this._ensureVoteRecord(user.uid);
+    if (!user.isDisabled) {
+      this._ensureVoteRecord(user.uid);
+    }
     this._commit();
 
     return {
       user: { ...user },
-      unseenNewAttractions: this._getUnseenNewAttractionsForUser(user.uid)
+      unseenNewAttractions: user.isDisabled ? [] : this._getUnseenNewAttractionsForUser(user.uid)
     };
   }
 
@@ -865,6 +870,9 @@ export class MockStorageAdapter {
       notifiedCount += 1;
     }
 
+    // V3.0.3 選項 A：推薦景點與不可逆貢獻保護標記同步寫入
+    user.hasContribution = true;
+
     this._commit();
     return {
       attraction: { ...newAttraction, voteCount: 0, isNewBadge: true },
@@ -915,6 +923,9 @@ export class MockStorageAdapter {
       attr.photos = buildDefaultPlaceholderPhotos(attr.name, attr.county);
     }
 
+    if (attr.recommendedByUid === user.uid) {
+      user.hasContribution = true;
+    }
     this._commit();
     return { ...attr };
   }
@@ -1261,15 +1272,22 @@ export class MockStorageAdapter {
         sharePct: totalValidVotes > 0 ? Number(((c.totalVotes / totalValidVotes) * 100).toFixed(1)) : 0
       }));
 
+    const removedParticipantCount = this.state.users.filter((u) => u.isDisabled).length;
+    const votingCompletionRatePct = activeUsers.length > 0
+      ? Number(((votedUserCount / activeUsers.length) * 100).toFixed(1))
+      : 0;
+
     return {
       summary: {
         activeAttractionCount: activeAttractions.length,
         initialAttractionCount: activeAttractions.filter((a) => a.isInitial).length,
         recommendedAttractionCount: activeAttractions.filter((a) => !a.isInitial).length,
         participantCount: activeUsers.length,
+        removedParticipantCount,
         votedUserCount,
         confirmedUserCount,
         notVotedUserCount: Math.max(0, activeUsers.length - votedUserCount),
+        votingCompletionRatePct,
         totalValidVotes,
         unseenNewAttractionsUserCount,
         catalogVersion: Number(this.state.catalogVersion) || 1,
@@ -1278,6 +1296,75 @@ export class MockStorageAdapter {
       ranking,
       byCounty,
       byCategory
+    };
+  }
+
+  _countUploadedImagesForUid(uid) {
+    let total = 0;
+    for (const a of this.state.attractions) {
+      if (a.isInitial) continue;
+      const isOwner = a.recommendedByUid === uid;
+      for (const p of a.photos || []) {
+        const isImageOwnedByUid = p?.ownerUid === uid || (isOwner && (p?.imageDocId || /^data:image\/(jpeg|png|webp);base64,/i.test(String(p?.url || ''))));
+        if (isImageOwnedByUid) total += 1;
+      }
+    }
+    if (Array.isArray(this.state.uploadedImages)) {
+      total += this.state.uploadedImages.filter((img) => img && img.ownerUid === uid).length;
+    }
+    return total;
+  }
+
+  _buildRemovalEligibility(u, validVoteCount, rawVoteCount, recommendedCount, uploadedImageCount) {
+    const reasons = [];
+    const authType = u.authType || (u.role === 'admin' ? 'google' : 'anonymous');
+    const isAdminAccount = u.role === 'admin';
+    const isGoogleAccount = authType === 'google';
+
+    if (isAdminAccount) reasons.push('正式管理者受保護，禁止移除');
+    if (isGoogleAccount) reasons.push('Google 登入帳號受保護，禁止移除');
+    if (validVoteCount > 0 || rawVoteCount > 0) reasons.push(`已有 ${Math.max(validVoteCount, rawVoteCount)} 筆投票紀錄，禁止移除`);
+    if (u.hasContribution) reasons.push('已具備貢獻保護標記（推薦／圖片），禁止移除');
+    if (recommendedCount > 0) reasons.push(`曾推薦 ${recommendedCount} 個景點，禁止直接移除`);
+    if (uploadedImageCount > 0) reasons.push(`曾上傳 ${uploadedImageCount} 張圖片，禁止直接移除`);
+
+    return {
+      canRemove: !u.isDisabled && reasons.length === 0,
+      removalBlockReasons: reasons,
+      removalBlockReason: reasons.join('；')
+    };
+  }
+
+  adminEvaluateParticipantRemoval(targetUid) {
+    this._requireAdmin();
+    const target = this._getUserByUid(targetUid);
+    if (!target) {
+      return {
+        exists: false,
+        canRemove: false,
+        removalBlockReasons: ['找不到目標參與者'],
+        removalBlockReason: '找不到目標參與者'
+      };
+    }
+    const activeIds = this._getActiveAttractionIdSet();
+    const rec = this.state.votes[targetUid];
+    const rawVoteCount = Array.isArray(rec?.selectedIds) ? rec.selectedIds.length : 0;
+    const validVoteCount = Array.isArray(rec?.selectedIds)
+      ? [...new Set(rec.selectedIds)].filter((id) => activeIds.has(id)).length
+      : 0;
+    const recommendedCount = this.state.attractions.filter((a) => !a.isInitial && a.recommendedByUid === targetUid).length;
+    const uploadedImageCount = this._countUploadedImagesForUid(targetUid);
+    const elig = this._buildRemovalEligibility(target, validVoteCount, rawVoteCount, recommendedCount, uploadedImageCount);
+    return {
+      exists: true,
+      uid: targetUid,
+      displayName: target.displayName,
+      isDisabled: Boolean(target.isDisabled),
+      validVoteCount,
+      rawVoteCount,
+      recommendedCount,
+      uploadedImageCount,
+      ...elig
     };
   }
 
@@ -1294,6 +1381,7 @@ export class MockStorageAdapter {
         selectionConfirmedAt: null,
         lastViewedCatalogVersion: this.state.catalogVersion
       };
+      const rawVoteCount = Array.isArray(rec.selectedIds) ? rec.selectedIds.length : 0;
       const validIds = [...new Set(rec.selectedIds || [])].filter((id) => activeIds.has(id));
       const hasVoted = validIds.length > 0;
       const isSelectionConfirmed = Boolean(hasVoted && rec.isSelectionConfirmed);
@@ -1314,10 +1402,21 @@ export class MockStorageAdapter {
           recommendedAt: a.recommendedAt
         }));
 
+      const uploadedImageCount = this._countUploadedImagesForUid(u.uid);
+      const authType = u.authType || (u.role === 'admin' ? 'google' : 'anonymous');
+      const elig = this._buildRemovalEligibility(u, validIds.length, rawVoteCount, recommendedAttractions.length, uploadedImageCount);
       const hasViewedLatest = !hasVoted || (rec.lastViewedCatalogVersion || 0) >= this.state.catalogVersion;
 
       return {
         ...u,
+        authType,
+        authLabel: authType === 'google' ? 'Google' : '匿名',
+        shortUid: String(u.uid || '').slice(0, 8),
+        accountStatusLabel: u.isDisabled ? '已移除' : '正常',
+        removedAt: u.removedAt || null,
+        removedByUid: u.removedByUid || null,
+        restoredAt: u.restoredAt || null,
+        restoredByUid: u.restoredByUid || null,
         hasVoted,
         isSelectionConfirmed,
         selectionConfirmedAt: rec.selectionConfirmedAt,
@@ -1330,20 +1429,58 @@ export class MockStorageAdapter {
         validVoteCount: validIds.length,
         updatedAt: rec.updatedAt,
         recommendedAttractions,
+        recommendedCount: recommendedAttractions.length,
+        uploadedImageCount,
+        ...elig,
         lastViewedCatalogVersion: rec.lastViewedCatalogVersion || 0,
         hasViewedLatest
       };
     });
   }
 
-  adminToggleUserDisabled(targetUid) {
+  adminRemoveParticipant(targetUid) {
     const admin = this._requireAdmin();
     const target = this._getUserByUid(targetUid);
     if (!target) throw new Error('找不到目標參與者。');
-    if (target.uid === admin.uid) throw new Error('無法停用目前正在操作中的管理者帳號。');
-    target.isDisabled = !target.isDisabled;
+    if (target.uid === admin.uid || target.role === 'admin') {
+      throw new Error('正式管理者帳號受保護，禁止移除。');
+    }
+    if (target.isDisabled) {
+      throw new Error('此參與者已經處於已移除狀態。');
+    }
+    const evalRes = this.adminEvaluateParticipantRemoval(targetUid);
+    if (!evalRes.canRemove) {
+      throw new Error(evalRes.removalBlockReason || '此參與者不符合移除條件。');
+    }
+    const nowIso = new Date().toISOString();
+    target.isDisabled = true;
+    target.removedAt = nowIso;
+    target.removedByUid = admin.uid;
     this._commit();
     return { ...target };
+  }
+
+  adminRestoreParticipant(targetUid) {
+    const admin = this._requireAdmin();
+    const target = this._getUserByUid(targetUid);
+    if (!target) throw new Error('找不到目標參與者。');
+    if (!target.isDisabled) {
+      throw new Error('此參與者目前為正常狀態，無須恢復。');
+    }
+    const nowIso = new Date().toISOString();
+    target.isDisabled = false;
+    target.restoredAt = nowIso;
+    target.restoredByUid = admin.uid;
+    this._commit();
+    return { ...target };
+  }
+
+  adminToggleUserDisabled(targetUid) {
+    const target = this._getUserByUid(targetUid);
+    if (!target) throw new Error('找不到目標參與者。');
+    return target.isDisabled
+      ? this.adminRestoreParticipant(targetUid)
+      : this.adminRemoveParticipant(targetUid);
   }
 
   adminUpdateVotingSettings({ deadlineIso, manualClosed }) {
@@ -1522,6 +1659,7 @@ export class MockStorageAdapter {
       const hasVoted = validSelected.length > 0;
       return {
         uid: u.uid,
+        shortUid: String(u.uid || '').slice(0, 8),
         displayName: u.displayName || `未命名參與者(${String(u.uid).slice(0, 6)})`,
         hasVoted,
         isSelectionConfirmed: Boolean(hasVoted && rec?.isSelectionConfirmed),
@@ -1539,6 +1677,7 @@ export class MockStorageAdapter {
       if (validSelected.length === 0) continue;
       participants.push({
         uid: voteUid,
+        shortUid: String(voteUid || '').slice(0, 8),
         displayName: `未建立檔案參與者(${String(voteUid).slice(0, 6)})`,
         hasVoted: true,
         isSelectionConfirmed: false,

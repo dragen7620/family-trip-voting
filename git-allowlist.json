@@ -1,8 +1,8 @@
 {
   "schemaVersion": "1.0.0",
-  "applicationVersion": "3.0.2",
-  "inventoryRevision": "v3.0.2-deploy-2026-12-13",
-  "description": "中部3天2夜小旅行 V3.0.2 Git 版本管理安全白名單（明確列出可納入公開 GitHub Repository 的 82 個檔案：51 個網站執行期靜態檔案 ＋ 26 個開發／規則／測試／公開文件 ＋ 5 個白名單、安全驗證與 GitHub Pages 白名單部署工具；嚴格排除 backups/、reports/、CSV、私人 Firestore 備份 JSON 與任何秘密憑證）。",
+  "applicationVersion": "3.0.3",
+  "inventoryRevision": "v3.0.3-2026-12-14",
+  "description": "中部3天2夜小旅行 V3.0.3 Git 版本管理安全白名單（明確列出可納入公開 GitHub Repository 的 82 個檔案：51 個網站執行期靜態檔案 ＋ 26 個開發／規則／測試／公開文件 ＋ 5 個白名單、安全驗證與 GitHub Pages 白名單部署工具；嚴格排除 backups/、reports/、CSV、私人 Firestore 備份 JSON 與任何秘密憑證）。",
   "files": [
     { "path": "index.html", "category": "網站資源", "purpose": "網站唯一入口 HTML" },
     { "path": "favicon.ico", "category": "網站資源", "purpose": "網站指南針圖示" },

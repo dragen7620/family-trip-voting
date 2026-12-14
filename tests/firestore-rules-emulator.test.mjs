@@ -35,6 +35,7 @@ import {
   setDoc,
   updateDoc,
   deleteDoc,
+  deleteField,
   collection,
   writeBatch,
   runTransaction,
@@ -679,34 +680,44 @@ try {
     }));
   });
 
-  await runRuleTest(18, '紅隊測試：被停用的使用者（isDisabled: true）禁止投票、推薦景點、上傳圖片或編輯個人資料', async () => {
-    // 管理者停用 anon-b
-    await assertSucceeds(updateDoc(doc(adminDb, 'users', 'anon-b'), {
+  await runRuleTest(18, '紅隊測試：被停用／移除的使用者（isDisabled: true）禁止投票、推薦景點、上傳圖片或編輯個人資料', async () => {
+    // 建立零票匿名測試者 anon-disabled-zero 並由管理者軟刪除（V3.0.3 禁止停用已有投票者）
+    const disabledUserDb = testEnv.authenticatedContext('anon-disabled-zero', {
+      firebase: { sign_in_provider: 'anonymous' }
+    }).firestore();
+    await assertSucceeds(setDoc(doc(disabledUserDb, 'users', 'anon-disabled-zero'), buildUserDoc('anon-disabled-zero', '待停用零票者')));
+    await assertSucceeds(updateDoc(doc(adminDb, 'users', 'anon-disabled-zero'), {
       isDisabled: true,
+      removedAt: serverTimestamp(),
+      removedByUid: 'admin-uid-1',
       updatedAt: serverTimestamp()
     }));
     // 被停用後禁止投票
-    await assertFails(atomicVote(userBDb, 'anon-b', 'init-tc-02', 'add'));
+    await assertFails(atomicVote(disabledUserDb, 'anon-disabled-zero', 'init-tc-02', 'add'));
     // 被停用後禁止推薦景點
-    await assertFails(setDoc(doc(userBDb, 'attractions', 'rec-disabled-b'), buildAttractionDoc({
+    await assertFails(setDoc(doc(disabledUserDb, 'attractions', 'rec-disabled-b'), buildAttractionDoc({
       id: 'rec-disabled-b',
       name: '停用者偷推薦',
       isInitial: false,
-      recommendedByUid: 'anon-b',
-      recommendedByName: '大明爸爸',
+      recommendedByUid: 'anon-disabled-zero',
+      recommendedByName: '待停用零票者',
       voteCount: 0
     })));
     // 被停用後禁止修改自己暱稱或解除停用
-    await assertFails(updateDoc(doc(userBDb, 'users', 'anon-b'), {
+    await assertFails(updateDoc(doc(disabledUserDb, 'users', 'anon-disabled-zero'), {
       displayName: '偷改名字',
       updatedAt: serverTimestamp()
     }));
+    await assertFails(updateDoc(doc(disabledUserDb, 'users', 'anon-disabled-zero'), {
+      isDisabled: false,
+      updatedAt: serverTimestamp()
+    }));
     // 被停用後禁止上傳圖片
-    await assertFails(setDoc(doc(userBDb, 'attraction_images', 'rec-user-a-01__slot1'), {
+    await assertFails(setDoc(doc(disabledUserDb, 'attraction_images', 'rec-user-a-01__slot1'), {
       imageId: 'rec-user-a-01__slot1',
       attractionId: 'rec-user-a-01',
       slotIndex: 1,
-      ownerUid: 'anon-b',
+      ownerUid: 'anon-disabled-zero',
       imageType: 'real',
       dataUrl: TINY_JPEG_DATA_URL,
       width: 800,
@@ -955,13 +966,420 @@ try {
       recommendedByName: '旅伴A'
     })));
   });
+
+  // =========================================================================
+  // V3.0.3 參與者管理與競態防護安全規則測試（Rules 24～28）
+  // =========================================================================
+
+  await runRuleTest(24, 'V3.0.3 零票匿名參與者可由授權管理者軟刪除與恢復，一般使用者與非授權 Google 帳號禁止操作', async () => {
+    // 重新開啟投票環境以供後續競態測試使用
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'settings', 'general'), {
+        manualClosed: false,
+        deadlineAt: Timestamp.fromMillis(Date.now() + 72 * 3600 * 1000),
+        updatedAt: serverTimestamp()
+      });
+    });
+
+    const zeroDb = testEnv.authenticatedContext('anon-zero-v303', {
+      firebase: { sign_in_provider: 'anonymous' }
+    }).firestore();
+    await assertSucceeds(setDoc(doc(zeroDb, 'users', 'anon-zero-v303'), buildUserDoc('anon-zero-v303', '零票匿名者')));
+
+    // 一般匿名者與非授權 Google 皆不可移除
+    await assertFails(updateDoc(doc(userADb, 'users', 'anon-zero-v303'), {
+      isDisabled: true,
+      removedAt: serverTimestamp(),
+      removedByUid: 'anon-a',
+      updatedAt: serverTimestamp()
+    }));
+    await assertFails(updateDoc(doc(unauthorizedGoogleDb, 'users', 'anon-zero-v303'), {
+      isDisabled: true,
+      removedAt: serverTimestamp(),
+      removedByUid: 'google-stranger',
+      updatedAt: serverTimestamp()
+    }));
+
+    // 授權管理者可軟刪除零票匿名者，且禁止永久 delete 文件
+    await assertFails(deleteDoc(doc(adminDb, 'users', 'anon-zero-v303')));
+    await assertSucceeds(updateDoc(doc(adminDb, 'users', 'anon-zero-v303'), {
+      isDisabled: true,
+      removedAt: serverTimestamp(),
+      removedByUid: 'admin-uid-1',
+      updatedAt: serverTimestamp()
+    }));
+
+    // 授權管理者可恢復已移除參與者
+    await assertSucceeds(updateDoc(doc(adminDb, 'users', 'anon-zero-v303'), {
+      isDisabled: false,
+      restoredAt: serverTimestamp(),
+      restoredByUid: 'admin-uid-1',
+      updatedAt: serverTimestamp()
+    }));
+  });
+
+  await runRuleTest(25, 'V3.0.3 伺服器端規則嚴格禁止管理者移除「已有有效投票」的參與者', async () => {
+    // anon-b 目前於 votes/anon-b 有有效選票 init-tc-01 -> 規則必須拒絕移除
+    await assertFails(updateDoc(doc(adminDb, 'users', 'anon-b'), {
+      isDisabled: true,
+      removedAt: serverTimestamp(),
+      removedByUid: 'admin-uid-1',
+      updatedAt: serverTimestamp()
+    }));
+    // anon-a 亦已有選票 -> 規則必須拒絕移除
+    await assertFails(updateDoc(doc(adminDb, 'users', 'anon-a'), {
+      isDisabled: true,
+      updatedAt: serverTimestamp()
+    }));
+  });
+
+  await runRuleTest(26, 'V3.0.3 伺服器端規則禁止移除任何 admins 集合授權帳號與 Google 登入帳號', async () => {
+    // 1. admin-uid-1 已於初始種子存在；另建立一般 Google 帳號文件 google-stranger
+    await assertSucceeds(setDoc(doc(unauthorizedGoogleDb, 'users', 'google-stranger'), buildUserDoc('google-stranger', 'Google夥伴', 'google')));
+    // 2. 另建一筆在 admins 集合內但 authProvider 為 anonymous 的授權帳號，驗證 !exists(admins/uid) 保護
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'admins', 'admin-anon-edge'), { enabled: true });
+      await setDoc(doc(db, 'users', 'admin-anon-edge'), buildUserDoc('admin-anon-edge', '特權測試', 'anonymous'));
+    });
+
+    await assertFails(updateDoc(doc(adminDb, 'users', 'admin-uid-1'), {
+      isDisabled: true,
+      removedAt: serverTimestamp(),
+      removedByUid: 'admin-uid-1',
+      updatedAt: serverTimestamp()
+    }));
+    await assertFails(updateDoc(doc(adminDb, 'users', 'google-stranger'), {
+      isDisabled: true,
+      removedAt: serverTimestamp(),
+      removedByUid: 'admin-uid-1',
+      updatedAt: serverTimestamp()
+    }));
+    await assertFails(updateDoc(doc(adminDb, 'users', 'admin-anon-edge'), {
+      isDisabled: true,
+      removedAt: serverTimestamp(),
+      removedByUid: 'admin-uid-1',
+      updatedAt: serverTimestamp()
+    }));
+  });
+
+  await runRuleTest(27, 'V3.0.3 雙向競態防護：投票先完成時移除必失敗；移除先完成時投票必失敗且景點票數完全一致', async () => {
+    // 情境 A：管理者檢查零票後，於送出移除前該使用者已完成投票 -> 管理者交易與直接寫入皆必失敗
+    const raceADb = testEnv.authenticatedContext('anon-race-a', {
+      firebase: { sign_in_provider: 'anonymous' }
+    }).firestore();
+    await assertSucceeds(setDoc(doc(raceADb, 'users', 'anon-race-a'), buildUserDoc('anon-race-a', '競態A')));
+
+    const attrBeforeA = (await getDoc(doc(adminDb, 'attractions', 'init-tc-05'))).data().voteCount;
+    // 使用者搶先完成投票
+    await assertSucceeds(atomicVote(raceADb, 'anon-race-a', 'init-tc-05', 'add'));
+    // 管理者基於過期「零票」檢查嘗試直接移除 -> 規則強制拒絕
+    await assertFails(updateDoc(doc(adminDb, 'users', 'anon-race-a'), {
+      isDisabled: true,
+      removedAt: serverTimestamp(),
+      removedByUid: 'admin-uid-1',
+      updatedAt: serverTimestamp()
+    }));
+    // 管理者以 Transaction 檢查並移除 -> 亦因讀到 votes/anon-race-a 有票而安全中止
+    await assert.rejects(runTransaction(adminDb, async (tx) => {
+      const uRef = doc(adminDb, 'users', 'anon-race-a');
+      const vRef = doc(adminDb, 'votes', 'anon-race-a');
+      const [uSnap, vSnap] = await Promise.all([tx.get(uRef), tx.get(vRef)]);
+      if (vSnap.exists() && vSnap.data().selectedIds.length > 0) {
+        throw new Error('RACE_DETECTED_USER_ALREADY_VOTED');
+      }
+      tx.update(uRef, { isDisabled: true, updatedAt: serverTimestamp() });
+    }), /RACE_DETECTED_USER_ALREADY_VOTED/);
+    const attrAfterA = (await getDoc(doc(adminDb, 'attractions', 'init-tc-05'))).data().voteCount;
+    assert.equal(attrAfterA, attrBeforeA + 1, '競態 A：使用者已成立之投票與景點票數須維持一致');
+
+    // 情境 B：管理者先完成移除零票者，使用者隨後（或同時）送出投票 -> 投票必失敗且景點票數不變
+    const raceBDb = testEnv.authenticatedContext('anon-race-b', {
+      firebase: { sign_in_provider: 'anonymous' }
+    }).firestore();
+    await assertSucceeds(setDoc(doc(raceBDb, 'users', 'anon-race-b'), buildUserDoc('anon-race-b', '競態B')));
+
+    const attrBeforeB = (await getDoc(doc(adminDb, 'attractions', 'init-tc-06'))).data().voteCount;
+    await assertSucceeds(runTransaction(adminDb, async (tx) => {
+      const uRef = doc(adminDb, 'users', 'anon-race-b');
+      const vRef = doc(adminDb, 'votes', 'anon-race-b');
+      const [uSnap, vSnap] = await Promise.all([tx.get(uRef), tx.get(vRef)]);
+      assert.equal(uSnap.data().isDisabled, false);
+      assert.equal(vSnap.exists(), false);
+      tx.update(uRef, {
+        isDisabled: true,
+        removedAt: serverTimestamp(),
+        removedByUid: 'admin-uid-1',
+        updatedAt: serverTimestamp()
+      });
+    }));
+    await assertFails(atomicVote(raceBDb, 'anon-race-b', 'init-tc-06', 'add'));
+    const attrAfterB = (await getDoc(doc(adminDb, 'attractions', 'init-tc-06'))).data().voteCount;
+    assert.equal(attrAfterB, attrBeforeB, '競態 B：移除先成時投票失敗且景點票數絕不異動');
+  });
+
+  await runRuleTest(28, 'V3.0.3 已移除參與者重新開啟／嘗試寫入 lastSeenAt 或自行恢復 isDisabled 皆遭伺服器拒絕', async () => {
+    const raceBDb = testEnv.authenticatedContext('anon-race-b', {
+      firebase: { sign_in_provider: 'anonymous' }
+    }).firestore();
+    await assertFails(updateDoc(doc(raceBDb, 'users', 'anon-race-b'), {
+      lastSeenAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    }));
+    await assertFails(updateDoc(doc(raceBDb, 'users', 'anon-race-b'), {
+      isDisabled: false,
+      updatedAt: serverTimestamp()
+    }));
+    // 確認投票數歸零後的參與者（投了又取消全部票）可由管理者安全移除
+    const cancelAllDb = testEnv.authenticatedContext('anon-cancel-all', {
+      firebase: { sign_in_provider: 'anonymous' }
+    }).firestore();
+    await assertSucceeds(setDoc(doc(cancelAllDb, 'users', 'anon-cancel-all'), buildUserDoc('anon-cancel-all', '投完取消者')));
+    await assertSucceeds(atomicVote(cancelAllDb, 'anon-cancel-all', 'init-tc-06', 'add'));
+    await assertFails(updateDoc(doc(adminDb, 'users', 'anon-cancel-all'), {
+      isDisabled: true,
+      updatedAt: serverTimestamp()
+    }));
+    await assertSucceeds(atomicVote(cancelAllDb, 'anon-cancel-all', 'init-tc-06', 'remove'));
+    await assertSucceeds(updateDoc(doc(adminDb, 'users', 'anon-cancel-all'), {
+      isDisabled: true,
+      removedAt: serverTimestamp(),
+      removedByUid: 'admin-uid-1',
+      updatedAt: serverTimestamp()
+    }));
+  });
+
+  // =========================================================================
+  // V3.0.3 選項 A：hasContribution 不可逆標記、雙向推薦/圖片競態與 V3.0.2 向下相容（Rules 29～33）
+  // =========================================================================
+
+  await runRuleTest(29, 'V3.0.3 選項 A：推薦景點與圖片上傳可與 hasContribution: true 原子性寫入，且標記不可自行清除或改為 false', async () => {
+    const contribDb = testEnv.authenticatedContext('anon-contrib-a', {
+      firebase: { sign_in_provider: 'anonymous' }
+    }).firestore();
+    await assertSucceeds(setDoc(doc(contribDb, 'users', 'anon-contrib-a'), buildUserDoc('anon-contrib-a', '貢獻旅伴A')));
+
+    // 1. V3.0.3 原子性批次：推薦景點 ＋ 圖片上傳 ＋ hasContribution: true
+    const recId = 'rec-contrib-a-01';
+    const b = writeBatch(contribDb);
+    b.set(doc(contribDb, 'attractions', recId), buildAttractionDoc({
+      id: recId,
+      name: '選項A推薦景點',
+      isInitial: false,
+      recommendedByUid: 'anon-contrib-a',
+      recommendedByName: '貢獻旅伴A',
+      photos: [{ imageDocId: `${recId}__slot0`, url: '', caption: '實拍', imageType: 'real', isPlaceholder: false, source: '自行拍攝' }]
+    }));
+    b.set(doc(contribDb, 'attraction_images', `${recId}__slot0`), {
+      imageId: `${recId}__slot0`,
+      attractionId: recId,
+      slotIndex: 0,
+      ownerUid: 'anon-contrib-a',
+      imageType: 'real',
+      dataUrl: TINY_JPEG_DATA_URL,
+      width: 800,
+      height: 500,
+      compressedBytes: 32000,
+      rightsConfirmed: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    b.update(doc(contribDb, 'users', 'anon-contrib-a'), {
+      hasContribution: true,
+      updatedAt: serverTimestamp()
+    });
+    await assertSucceeds(b.commit());
+
+    // 2. 不可逆保護：使用者無法改為 false、無法刪除欄位、但仍可正常改暱稱
+    await assertFails(updateDoc(doc(contribDb, 'users', 'anon-contrib-a'), {
+      hasContribution: false,
+      updatedAt: serverTimestamp()
+    }));
+    await assertFails(updateDoc(doc(contribDb, 'users', 'anon-contrib-a'), {
+      hasContribution: deleteField(),
+      updatedAt: serverTimestamp()
+    }));
+    await assertSucceeds(updateDoc(doc(contribDb, 'users', 'anon-contrib-a'), {
+      displayName: '貢獻旅伴A改名',
+      updatedAt: serverTimestamp()
+    }));
+  });
+
+  await runRuleTest(30, 'V3.0.3 選項 A：具 hasContribution 標記者不可被管理者移除；既有未含該欄位之舊文件完全相容', async () => {
+    // 1. 具備 hasContribution: true 的零票使用者 -> 伺服器規則強制拒絕管理者移除
+    await assertFails(updateDoc(doc(adminDb, 'users', 'anon-contrib-a'), {
+      isDisabled: true,
+      removedAt: serverTimestamp(),
+      removedByUid: 'admin-uid-1',
+      updatedAt: serverTimestamp()
+    }));
+
+    // 2. 既有未含 hasContribution 欄位之舊文件 -> 可正常移除與恢復
+    const legacyZeroDb = testEnv.authenticatedContext('anon-legacy-no-field', {
+      firebase: { sign_in_provider: 'anonymous' }
+    }).firestore();
+    await assertSucceeds(setDoc(doc(legacyZeroDb, 'users', 'anon-legacy-no-field'), buildUserDoc('anon-legacy-no-field', '舊格式零票者')));
+    await assertSucceeds(updateDoc(doc(adminDb, 'users', 'anon-legacy-no-field'), {
+      isDisabled: true,
+      removedAt: serverTimestamp(),
+      removedByUid: 'admin-uid-1',
+      updatedAt: serverTimestamp()
+    }));
+    await assertSucceeds(updateDoc(doc(adminDb, 'users', 'anon-legacy-no-field'), {
+      isDisabled: false,
+      restoredAt: serverTimestamp(),
+      restoredByUid: 'admin-uid-1',
+      updatedAt: serverTimestamp()
+    }));
+  });
+
+  await runRuleTest(31, 'V3.0.3 選項 A：推薦／圖片上傳與移除之雙向競態（V3.0.3 雙向均受伺服器規則保護）', async () => {
+    // 方向 A：V3.0.3 推薦＋傳圖＋hasContribution 先成 -> 管理者移除遭 Rules 拒絕，景點與圖片完整無損
+    const recRaceADb = testEnv.authenticatedContext('anon-rec-race-a', {
+      firebase: { sign_in_provider: 'anonymous' }
+    }).firestore();
+    await assertSucceeds(setDoc(doc(recRaceADb, 'users', 'anon-rec-race-a'), buildUserDoc('anon-rec-race-a', '推薦競態A')));
+
+    const recAId = 'rec-race-a-01';
+    const bA = writeBatch(recRaceADb);
+    bA.set(doc(recRaceADb, 'attractions', recAId), buildAttractionDoc({
+      id: recAId,
+      name: '競態先成景點',
+      isInitial: false,
+      recommendedByUid: 'anon-rec-race-a',
+      recommendedByName: '推薦競態A',
+      photos: [{ imageDocId: `${recAId}__slot0`, url: '', caption: '實拍', imageType: 'real', isPlaceholder: false, source: '自行拍攝' }]
+    }));
+    bA.set(doc(recRaceADb, 'attraction_images', `${recAId}__slot0`), {
+      imageId: `${recAId}__slot0`,
+      attractionId: recAId,
+      slotIndex: 0,
+      ownerUid: 'anon-rec-race-a',
+      imageType: 'real',
+      dataUrl: TINY_JPEG_DATA_URL,
+      width: 640,
+      height: 480,
+      compressedBytes: 24000,
+      rightsConfirmed: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    bA.update(doc(recRaceADb, 'users', 'anon-rec-race-a'), { hasContribution: true, updatedAt: serverTimestamp() });
+    await assertSucceeds(bA.commit());
+
+    await assertFails(updateDoc(doc(adminDb, 'users', 'anon-rec-race-a'), {
+      isDisabled: true,
+      removedAt: serverTimestamp(),
+      removedByUid: 'admin-uid-1',
+      updatedAt: serverTimestamp()
+    }));
+
+    // 方向 B：管理者先移除零票者 -> 同時送出的推薦＋傳圖＋hasContribution 批次整批遭 Rules 原子性拒絕，不留孤立資料
+    const recRaceBDb = testEnv.authenticatedContext('anon-rec-race-b', {
+      firebase: { sign_in_provider: 'anonymous' }
+    }).firestore();
+    await assertSucceeds(setDoc(doc(recRaceBDb, 'users', 'anon-rec-race-b'), buildUserDoc('anon-rec-race-b', '推薦競態B')));
+    await assertSucceeds(updateDoc(doc(adminDb, 'users', 'anon-rec-race-b'), {
+      isDisabled: true,
+      removedAt: serverTimestamp(),
+      removedByUid: 'admin-uid-1',
+      updatedAt: serverTimestamp()
+    }));
+
+    const recBId = 'rec-race-b-01';
+    const bB = writeBatch(recRaceBDb);
+    bB.set(doc(recRaceBDb, 'attractions', recBId), buildAttractionDoc({
+      id: recBId,
+      name: '移除後不應建立',
+      isInitial: false,
+      recommendedByUid: 'anon-rec-race-b',
+      recommendedByName: '推薦競態B'
+    }));
+    bB.set(doc(recRaceBDb, 'attraction_images', `${recBId}__slot0`), {
+      imageId: `${recBId}__slot0`,
+      attractionId: recBId,
+      slotIndex: 0,
+      ownerUid: 'anon-rec-race-b',
+      imageType: 'real',
+      dataUrl: TINY_JPEG_DATA_URL,
+      width: 640,
+      height: 480,
+      compressedBytes: 24000,
+      rightsConfirmed: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    bB.update(doc(recRaceBDb, 'users', 'anon-rec-race-b'), { hasContribution: true, updatedAt: serverTimestamp() });
+    await assertFails(bB.commit());
+
+    assert.equal((await getDoc(doc(adminDb, 'attractions', recBId))).exists(), false);
+    assert.equal((await getDoc(doc(adminDb, 'attraction_images', `${recBId}__slot0`))).exists(), false);
+  });
+
+  await runRuleTest(32, 'V3.0.3 向下相容：尚未重新整理的 V3.0.2 舊版前端仍可正常投票、改票、推薦景點與上傳圖片', async () => {
+    const v302Db = testEnv.authenticatedContext('anon-v302-client', {
+      firebase: { sign_in_provider: 'anonymous' }
+    }).firestore();
+    // 1. V3.0.2 格式建立使用者（不含 hasContribution）
+    await assertSucceeds(setDoc(doc(v302Db, 'users', 'anon-v302-client'), buildUserDoc('anon-v302-client', 'V302舊版親友')));
+    // 2. V3.0.2 正常投票與取消投票
+    await assertSucceeds(atomicVote(v302Db, 'anon-v302-client', 'init-tc-07', 'add'));
+    await assertSucceeds(atomicVote(v302Db, 'anon-v302-client', 'init-tc-07', 'remove'));
+    // 3. V3.0.2 推薦景點與上傳圖片（批次中「未」寫入 hasContribution）-> 必須仍正常放行
+    const legacyRecId = 'rec-v302-legacy-01';
+    const b = writeBatch(v302Db);
+    b.set(doc(v302Db, 'attractions', legacyRecId), buildAttractionDoc({
+      id: legacyRecId,
+      name: 'V302舊版推薦點',
+      isInitial: false,
+      recommendedByUid: 'anon-v302-client',
+      recommendedByName: 'V302舊版親友',
+      photos: [{ imageDocId: `${legacyRecId}__slot0`, url: '', caption: '舊版照', imageType: 'real', isPlaceholder: false, source: '自行拍攝' }]
+    }));
+    b.set(doc(v302Db, 'attraction_images', `${legacyRecId}__slot0`), {
+      imageId: `${legacyRecId}__slot0`,
+      attractionId: legacyRecId,
+      slotIndex: 0,
+      ownerUid: 'anon-v302-client',
+      imageType: 'real',
+      dataUrl: TINY_JPEG_DATA_URL,
+      width: 640,
+      height: 480,
+      compressedBytes: 22000,
+      rightsConfirmed: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    await assertSucceeds(b.commit());
+  });
+
+  await runRuleTest(33, 'V3.0.3 選項 A：舊版 V3.0.2 競態觸發補償恢復時可安全還原 isDisabled=false 且完全不影響景點票數', async () => {
+    const attrCountBefore = (await getDoc(doc(adminDb, 'attractions', 'init-tc-01'))).data().voteCount;
+    // 模擬舊版 V3.0.2 競態發生後，管理者補償機制將 anon-v302-client 還原
+    await assertSucceeds(updateDoc(doc(adminDb, 'users', 'anon-v302-client'), {
+      isDisabled: true,
+      removedAt: serverTimestamp(),
+      removedByUid: 'admin-uid-1',
+      updatedAt: serverTimestamp()
+    }));
+    await assertSucceeds(updateDoc(doc(adminDb, 'users', 'anon-v302-client'), {
+      isDisabled: false,
+      restoredAt: serverTimestamp(),
+      restoredByUid: 'admin-uid-1',
+      updatedAt: serverTimestamp()
+    }));
+    const restoredSnap = await getDoc(doc(adminDb, 'users', 'anon-v302-client'));
+    assert.equal(restoredSnap.data().isDisabled, false);
+    const attrCountAfter = (await getDoc(doc(adminDb, 'attractions', 'init-tc-01'))).data().voteCount;
+    assert.equal(attrCountAfter, attrCountBefore, '移除與補償恢復絕不可影響既有景點得票數');
+  });
 } finally {
   await testEnv.cleanup();
 }
 
 const passed = results.filter((r) => r.pass).length;
 console.log(`\n========================================`);
-console.log(`V3.0 Firestore Rules Emulator 驗證結果：${passed} / ${results.length} 項通過`);
+console.log(`V3.0.3 Firestore Rules Emulator 驗證結果：${passed} / ${results.length} 項通過`);
 console.log(`========================================`);
 if (passed !== results.length) {
   process.exit(1);

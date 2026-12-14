@@ -294,6 +294,7 @@ service cloud.firestore {
             'displayName', 'authProvider',
             'isSelectionConfirmed', 'selectionConfirmedAt',
             'lastViewedNewAt', 'readAttractionNoticeIds', 'dismissedWithdrawalIds',
+            'hasContribution',
             'lastSeenAt', 'updatedAt'
           ])
           && request.resource.data.displayName is string
@@ -310,12 +311,50 @@ service cloud.firestore {
           && request.resource.data.lastViewedNewAt is timestamp
           && request.resource.data.readAttractionNoticeIds is list && request.resource.data.readAttractionNoticeIds.size() <= 100
           && request.resource.data.dismissedWithdrawalIds is list && request.resource.data.dismissedWithdrawalIds.size() <= 100
+          && (
+            // hasContribution 一旦為 true 即永久不可逆（禁止刪除欄位或改為 false）
+            !('hasContribution' in resource.data && resource.data.hasContribution == true)
+            || ('hasContribution' in request.resource.data && request.resource.data.hasContribution == true)
+          )
+          && (
+            !('hasContribution' in request.resource.data.diff(resource.data).affectedKeys())
+            || request.resource.data.hasContribution == true
+          )
           && request.resource.data.updatedAt == request.time
         ) || (
           isAdmin()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isDisabled', 'updatedAt'])
-          && request.resource.data.isDisabled is bool
+          && !exists(/databases/$(database)/documents/admins/$(uid))
+          && resource.data.authProvider == 'anonymous'
           && request.resource.data.updatedAt == request.time
+          && (
+            (
+              // 軟刪除（移除零票且無貢獻標記之匿名參與者）：伺服器端防競態與防誤刪既有投票者／貢獻者／管理者
+              resource.data.isDisabled == false
+              && request.resource.data.isDisabled == true
+              && (!('hasContribution' in resource.data) || resource.data.hasContribution != true)
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'isDisabled', 'removedAt', 'removedByUid', 'updatedAt'
+              ])
+              && (!('removedAt' in request.resource.data.diff(resource.data).affectedKeys()) || request.resource.data.removedAt == request.time)
+              && (!('removedByUid' in request.resource.data.diff(resource.data).affectedKeys()) || request.resource.data.removedByUid == request.auth.uid)
+              && (
+                !exists(/databases/$(database)/documents/votes/$(uid))
+                || !(get(/databases/$(database)/documents/votes/$(uid)).data.selectedIds is list)
+                || get(/databases/$(database)/documents/votes/$(uid)).data.selectedIds.size() == 0
+              )
+            )
+            ||
+            (
+              // 恢復已移除之匿名參與者
+              resource.data.isDisabled == true
+              && request.resource.data.isDisabled == false
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'isDisabled', 'restoredAt', 'restoredByUid', 'updatedAt'
+              ])
+              && (!('restoredAt' in request.resource.data.diff(resource.data).affectedKeys()) || request.resource.data.restoredAt == request.time)
+              && (!('restoredByUid' in request.resource.data.diff(resource.data).affectedKeys()) || request.resource.data.restoredByUid == request.auth.uid)
+            )
+          )
         );
 
       allow delete: if false;

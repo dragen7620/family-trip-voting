@@ -24,6 +24,7 @@ import {
 const TRASH_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
 
 let activeTab = 'overview'; // 'overview' | 'participants' | 'crosstab' | 'attractions' | 'settings'
+let participantFilter = 'all'; // 'all' | 'voted' | 'not_voted' | 'removed'
 let includeDisabledInCrosstab = false;
 let lineTemplateType = 'new_attractions';
 
@@ -83,7 +84,7 @@ export function renderAdminPage(container, app) {
 
       <div class="admin-tabs" role="tablist">
         <button type="button" class="tab-btn ${activeTab === 'overview' ? 'active' : ''}" data-tab="overview">📊 統計與排行榜</button>
-        <button type="button" class="tab-btn ${activeTab === 'participants' ? 'active' : ''}" data-tab="participants">👥 參與者明細</button>
+        <button type="button" class="tab-btn ${activeTab === 'participants' ? 'active' : ''}" data-tab="participants">👥 參與者管理</button>
         <button type="button" class="tab-btn ${activeTab === 'crosstab' ? 'active' : ''}" data-tab="crosstab">📋 交叉表 & CSV</button>
         <button type="button" class="tab-btn ${activeTab === 'attractions' ? 'active' : ''}" data-tab="attractions">📍 景點與 LINE 通知</button>
         <button type="button" class="tab-btn ${activeTab === 'settings' ? 'active' : ''}" data-tab="settings">⏰ 截止時間設定</button>
@@ -132,9 +133,9 @@ function renderOverviewTab(panel, app) {
     <div class="section-stack">
       <div class="kpi-grid">
         <div class="kpi-card">
-          <span class="kpi-label">參與者人數</span>
+          <span class="kpi-label">有效參與者人數</span>
           <span class="kpi-value">${summary.participantCount}</span>
-          <span class="text-small text-muted">有效身分總數</span>
+          <span class="text-small text-muted">${summary.removedParticipantCount > 0 ? `已排除移除紀錄 ${summary.removedParticipantCount} 筆` : '有效身分總數'}</span>
         </div>
         <div class="kpi-card">
           <span class="kpi-label">已投票人數</span>
@@ -142,14 +143,19 @@ function renderOverviewTab(panel, app) {
           <span class="text-small text-muted">至少選 1 個景點</span>
         </div>
         <div class="kpi-card">
-          <span class="kpi-label">已確認「我選好了」</span>
-          <span class="kpi-value green">${summary.confirmedUserCount}</span>
-          <span class="text-small text-muted">已完成回報人數</span>
-        </div>
-        <div class="kpi-card">
           <span class="kpi-label">尚未投票人數</span>
           <span class="kpi-value">${summary.notVotedUserCount}</span>
           <span class="text-small text-muted">尚未點選任何景點</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">投票完成率</span>
+          <span class="kpi-value green">${Number.isFinite(summary.votingCompletionRatePct) ? summary.votingCompletionRatePct : 0}%</span>
+          <span class="text-small text-muted">已投票 ${summary.votedUserCount} / 有效 ${summary.participantCount} 人</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">已確認「我選好了」</span>
+          <span class="kpi-value green">${summary.confirmedUserCount}</span>
+          <span class="text-small text-muted">已完成回報人數</span>
         </div>
         <div class="kpi-card">
           <span class="kpi-label">累計有效票數</span>
@@ -250,94 +256,304 @@ function renderOverviewTab(panel, app) {
   });
 }
 
+function openConfirmRemoveParticipantModal(participant, onDone) {
+  const shortUid = participant.shortUid || String(participant.uid || '').slice(0, 8);
+  openModal({
+    title: '確認移除多餘參與者紀錄',
+    bodyHtml: `
+      <div class="section-stack" style="gap:10px;">
+        <div class="alert alert-warning">
+          <div class="text-small">
+            <strong>此操作採軟刪除機制：</strong>不會永久刪除 Firebase Authentication 帳號或 Firestore 原始文件，亦<strong>不會影響任何既有選票或景點得票數</strong>。
+          </div>
+        </div>
+        <div class="card" style="padding:12px;background:var(--color-cream-soft,#fffdf5);">
+          <div style="font-weight:700;color:var(--color-blue-dark);margin-bottom:6px;">
+            ${escapeHtml(participant.displayName)}
+            <span class="badge badge-blue" style="margin-left:4px;">#${escapeHtml(shortUid)}</span>
+          </div>
+          <div class="text-small text-muted">登入方式：${escapeHtml(participant.authLabel || '匿名')}</div>
+          <div class="text-small text-muted">有效票數：<strong>${participant.validVoteCount}</strong> 票（零票）</div>
+          <div class="text-small text-muted">最後活動：${escapeHtml(formatTaipeiDateTime(participant.lastLoginAt))}</div>
+        </div>
+        <p class="text-small text-muted" style="margin:0;">
+          移除後將立即排除於「參與者總人數、投票完成率、交叉統計表與 CSV 匯出」，被移除者再次開啟網站亦不會自動恢復；日後可隨時於「已移除」篩選清單中恢復。
+        </p>
+        <div id="pm-error-box" class="alert alert-danger" hidden></div>
+      </div>
+    `,
+    footerHtml: `
+      <button type="button" class="btn btn-outline" id="pm-cancel-btn">取消</button>
+      <button type="button" class="btn btn-danger" id="pm-confirm-btn">${TRASH_ICON_SVG} 確認移除</button>
+    `,
+    onMount({ bodyEl, footerEl }) {
+      const errorBox = bodyEl.querySelector('#pm-error-box');
+      footerEl.querySelector('#pm-cancel-btn')?.addEventListener('click', closeModal);
+      footerEl.querySelector('#pm-confirm-btn')?.addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        if (btn.disabled) return;
+        if (errorBox) {
+          errorBox.hidden = true;
+          errorBox.textContent = '';
+        }
+        btn.disabled = true;
+        btn.textContent = '移除並複查中…';
+        try {
+          const res = await dataService.adminRemoveParticipant(participant.uid);
+          closeModal();
+          showToast(`已移除未投票參與者「${res.displayName}」（#${shortUid}）`);
+          if (typeof onDone === 'function') onDone();
+        } catch (err) {
+          btn.disabled = false;
+          btn.innerHTML = `${TRASH_ICON_SVG} 重新檢查並移除`;
+          const msg = err?.message || '移除失敗，請重新整理後再試。';
+          if (errorBox) {
+            errorBox.hidden = false;
+            errorBox.innerHTML = `<div class="text-small"><strong>操作未完成：</strong>${escapeHtml(msg)}</div>`;
+          }
+          showToast(msg, 'danger');
+        }
+      });
+    }
+  });
+}
+
+function openConfirmRestoreParticipantModal(participant, onDone) {
+  const shortUid = participant.shortUid || String(participant.uid || '').slice(0, 8);
+  openModal({
+    title: '確認恢復參與者紀錄',
+    bodyHtml: `
+      <div class="section-stack" style="gap:10px;">
+        <p class="text-small" style="margin:0;">
+          確定要恢復參與者 <strong>${escapeHtml(participant.displayName)}</strong>（UID 簡碼 <code>#${escapeHtml(shortUid)}</code>）嗎？
+        </p>
+        <p class="text-small text-muted" style="margin:0;">
+          恢復後該帳號將重新列入有效參與者統計、投票完成率、交叉表與 CSV 匯出，且不會改變任何既有景點得票數。
+        </p>
+      </div>
+    `,
+    footerHtml: `
+      <button type="button" class="btn btn-outline" id="pm-restore-cancel">取消</button>
+      <button type="button" class="btn btn-primary" id="pm-restore-confirm">↩️ 確認恢復</button>
+    `,
+    onMount({ footerEl }) {
+      footerEl.querySelector('#pm-restore-cancel')?.addEventListener('click', closeModal);
+      footerEl.querySelector('#pm-restore-confirm')?.addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        if (btn.disabled) return;
+        btn.disabled = true;
+        btn.textContent = '恢復處理中…';
+        try {
+          const res = await dataService.adminRestoreParticipant(participant.uid);
+          closeModal();
+          showToast(`已恢復參與者「${res.displayName}」（#${shortUid}）`);
+          if (typeof onDone === 'function') onDone();
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = '↩️ 確認恢復';
+          showToast(err.message || '恢復失敗，請稍後再試。', 'warning');
+        }
+      });
+    }
+  });
+}
+
 function renderParticipantsTab(panel, app, currentAdmin) {
-  const participants = dataService.adminGetParticipants();
+  const allParticipants = dataService.adminGetParticipants();
+  const activeParticipants = allParticipants.filter((p) => !p.isDisabled);
+  const votedParticipants = activeParticipants.filter((p) => p.hasVoted);
+  const notVotedParticipants = activeParticipants.filter((p) => !p.hasVoted);
+  const removedParticipants = allParticipants.filter((p) => p.isDisabled);
+
+  // 同名使用者偵測（絕不自動合併，僅標示提醒以 UID 簡碼辨識）
+  const nameCounts = new Map();
+  for (const p of allParticipants) {
+    const nm = String(p.displayName || '').trim();
+    nameCounts.set(nm, (nameCounts.get(nm) || 0) + 1);
+  }
+
+  const filtered = participantFilter === 'voted'
+    ? votedParticipants
+    : participantFilter === 'not_voted'
+      ? notVotedParticipants
+      : participantFilter === 'removed'
+        ? removedParticipants
+        : activeParticipants;
+
+  const participantMap = new Map(allParticipants.map((p) => [p.uid, p]));
+  const maxVotes = dataService.getPublicSettings?.()?.maxVotes || CONFIG.MAX_VOTES;
 
   panel.innerHTML = `
     <section class="card">
-      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
-        <h2 style="margin:0;font-size:1.12rem;color:var(--color-blue-dark);">👥 參與者投票明細（共 ${participants.length} 位）</h2>
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px;">
+        <div>
+          <h2 style="margin:0;font-size:1.12rem;color:var(--color-blue-dark);">👥 參與者管理（有效 ${activeParticipants.length} 位｜已移除 ${removedParticipants.length} 位）</h2>
+          <p class="text-small text-muted" style="margin:4px 0 0;">
+            僅允許軟刪除「匿名登入、0 票、無推薦景點與圖片關聯」之多餘紀錄；同名帳號分別列出，請以 <code>UID 簡碼</code> 辨識，絕不自動合併。
+          </p>
+        </div>
         <span class="text-small text-muted">表格可左右滑動檢視</span>
       </div>
 
-      <div class="table-scroll">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>暱稱 / 身分識別</th>
-              <th>造訪時間（臺灣時間）</th>
-              <th>投票與完成確認狀態</th>
-              <th>已選景點</th>
-              <th>推薦景點紀錄</th>
-              <th>新景點檢視狀態</th>
-              <th>帳號操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${participants.map((p) => `
-              <tr>
-                <td>
-                  <strong>${escapeHtml(p.displayName)}</strong>
-                  ${p.role === 'admin' ? `<span class="badge badge-red">管理者</span>` : `<span class="badge badge-blue">匿名 UID</span>`}
-                  ${p.isDisabled ? `<span class="badge badge-red-soft">已停用</span>` : ''}
-                  <div class="text-small text-muted">${p.role === 'admin' ? escapeHtml(p.email) : `<code>${escapeHtml(p.uid)}</code>`}</div>
-                </td>
-                <td class="text-small">
-                  <div>首次：${escapeHtml(formatTaipeiDateTime(p.firstLoginAt))}</div>
-                  <div>最後：${escapeHtml(formatTaipeiDateTime(p.lastLoginAt))}</div>
-                </td>
-                <td>
-                  <span class="badge ${p.isSelectionConfirmed ? 'badge-green' : p.hasVoted ? 'badge-yellow' : 'badge-cream'}">
-                    ${escapeHtml(p.voteStatusLabel)}
-                  </span>
-                  <div class="text-small" style="margin-top:4px;">有效票數：<strong>${p.validVoteCount}</strong> / ${CONFIG.MAX_VOTES}</div>
-                  ${p.updatedAt ? `<div class="text-small text-muted">最後修改：${escapeHtml(formatTaipeiDateTime(p.updatedAt))}</div>` : ''}
-                </td>
-                <td>
-                  ${p.selectedAttractions.length === 0
-                    ? `<span class="text-small text-muted">—</span>`
-                    : `<div style="display:flex;flex-wrap:wrap;gap:4px;max-width:250px;">
-                        ${p.selectedAttractions.map((a) => `<span class="badge badge-blue">${escapeHtml(a.name)}</span>`).join('')}
-                      </div>`}
-                </td>
-                <td>
-                  ${p.recommendedAttractions.length === 0
-                    ? `<span class="text-small text-muted">無</span>`
-                    : p.recommendedAttractions.map((a) => `<div class="text-small">• ${escapeHtml(a.name)}${a.status === 'disabled' ? '（已停用）' : a.status === 'deleted' ? '（已刪除）' : ''}</div>`).join('')}
-                </td>
-                <td>
-                  ${!p.hasVoted
-                    ? `<span class="badge badge-cream">尚未投票</span>`
-                    : p.hasViewedLatest
-                      ? `<span class="badge badge-green">已檢視最新</span>`
-                      : `<span class="badge badge-red-soft">尚未檢視新景點</span>`}
-                </td>
-                <td>
-                  ${p.uid === currentAdmin.uid
-                    ? `<span class="text-small text-muted">目前管理者</span>`
-                    : `<button type="button" class="btn btn-sm ${p.isDisabled ? 'btn-soft' : 'btn-danger-outline'}" data-toggle-user="${escapeHtml(p.uid)}">
-                        ${p.isDisabled ? '重新啟用' : '停用'}
-                      </button>`}
-                </td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;" role="group" aria-label="參與者篩選">
+        <button type="button" class="btn btn-sm ${participantFilter === 'all' ? 'btn-primary' : 'btn-outline'}" data-pfilter="all">
+          全部參與者（${activeParticipants.length}）
+        </button>
+        <button type="button" class="btn btn-sm ${participantFilter === 'voted' ? 'btn-primary' : 'btn-outline'}" data-pfilter="voted">
+          已投票（${votedParticipants.length}）
+        </button>
+        <button type="button" class="btn btn-sm ${participantFilter === 'not_voted' ? 'btn-primary' : 'btn-outline'}" data-pfilter="not_voted">
+          未投票（${notVotedParticipants.length}）
+        </button>
+        <button type="button" class="btn btn-sm ${participantFilter === 'removed' ? 'btn-danger' : 'btn-danger-outline'}" data-pfilter="removed">
+          已移除（${removedParticipants.length}）
+        </button>
       </div>
+
+      ${filtered.length === 0 ? `
+        <div class="empty-state" style="padding:24px;">
+          <h3>此篩選條件目前沒有參與者紀錄</h3>
+          <p class="text-small text-muted">
+            ${participantFilter === 'removed' ? '目前尚無已移除的參與者紀錄。' : '可切換其他篩選條件檢視所有參與者。'}
+          </p>
+        </div>
+      ` : `
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>暱稱 / UID 簡碼</th>
+                <th>登入方式</th>
+                <th>有效投票數</th>
+                <th>投票確認狀態 / 已選景點</th>
+                <th>最後活動時間（臺灣時間）</th>
+                <th>關聯資料（推薦／圖片）</th>
+                <th>帳號狀態</th>
+                <th>移除／恢復操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filtered.map((p) => {
+                const shortUid = p.shortUid || String(p.uid || '').slice(0, 8);
+                const isDupName = (nameCounts.get(String(p.displayName || '').trim()) || 0) > 1;
+                const authLabel = p.authLabel || (p.authType === 'google' ? 'Google' : '匿名');
+                const isAdminRow = p.role === 'admin' || p.uid === currentAdmin.uid;
+
+                let actionHtml = '';
+                if (p.isDisabled) {
+                  actionHtml = `
+                    <button type="button" class="btn btn-sm btn-soft" data-restore-participant="${escapeHtml(p.uid)}">
+                      ↩️ 恢復
+                    </button>
+                  `;
+                } else if (p.canRemove && !isAdminRow) {
+                  actionHtml = `
+                    <button type="button" class="btn btn-sm btn-danger-outline" data-remove-participant="${escapeHtml(p.uid)}">
+                      ${TRASH_ICON_SVG} 移除
+                    </button>
+                  `;
+                } else {
+                  const lockText = isAdminRow
+                    ? '🔒 正式管理者'
+                    : p.authType === 'google'
+                      ? '🔒 Google 帳號'
+                      : p.validVoteCount > 0
+                        ? `🔒 已有 ${p.validVoteCount} 票`
+                        : (p.hasContribution || p.recommendedCount > 0 || p.uploadedImageCount > 0)
+                          ? '🔒 有推薦／圖片關聯'
+                          : '🔒 受保護';
+                  actionHtml = `
+                    <span class="badge badge-cream" title="${escapeHtml(p.removalBlockReason || '受保護帳號，禁止移除')}">${escapeHtml(lockText)}</span>
+                    ${p.removalBlockReason ? `<div class="text-small text-muted" style="margin-top:4px;max-width:170px;">${escapeHtml(p.removalBlockReason)}</div>` : ''}
+                  `;
+                }
+
+                return `
+                  <tr ${p.isDisabled ? 'style="opacity:0.86;background:#fff8f8;"' : ''}>
+                    <td>
+                      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;">
+                        <strong>${escapeHtml(p.displayName)}</strong>
+                        ${isDupName ? `<span class="badge badge-yellow" title="偵測到相同暱稱，請以 UID 簡碼區分">同名</span>` : ''}
+                      </div>
+                      <div class="text-small text-muted" style="margin-top:3px;" title="完整 UID：${escapeHtml(p.uid)}">
+                        UID 簡碼：<code>#${escapeHtml(shortUid)}</code>
+                      </div>
+                    </td>
+                    <td>
+                      <span class="badge ${p.authType === 'google' || isAdminRow ? 'badge-red' : 'badge-blue'}">
+                        ${escapeHtml(authLabel)}${isAdminRow ? '（管理者）' : ''}
+                      </span>
+                      ${p.role === 'admin' && p.email ? `<div class="text-small text-muted" style="margin-top:3px;">${escapeHtml(p.email)}</div>` : ''}
+                    </td>
+                    <td>
+                      <strong style="font-size:1.02rem;color:${p.validVoteCount > 0 ? 'var(--color-red-dark)' : 'var(--color-text-muted)'};">
+                        ${p.validVoteCount}
+                      </strong>
+                      <span class="text-small text-muted"> / ${maxVotes} 票</span>
+                    </td>
+                    <td>
+                      <span class="badge ${p.isSelectionConfirmed ? 'badge-green' : p.hasVoted ? 'badge-yellow' : 'badge-cream'}">
+                        ${escapeHtml(p.voteStatusLabel)}
+                      </span>
+                      ${p.selectedAttractions.length > 0 ? `
+                        <div style="display:flex;flex-wrap:wrap;gap:4px;max-width:230px;margin-top:6px;">
+                          ${p.selectedAttractions.map((a) => `<span class="badge badge-blue">${escapeHtml(a.name)}</span>`).join('')}
+                        </div>
+                      ` : ''}
+                    </td>
+                    <td class="text-small">
+                      <div><strong>${escapeHtml(formatTaipeiDateTime(p.lastLoginAt))}</strong></div>
+                      <div class="text-muted">首次：${escapeHtml(formatTaipeiDateTime(p.firstLoginAt))}</div>
+                      ${p.updatedAt ? `<div class="text-muted">投票：${escapeHtml(formatTaipeiDateTime(p.updatedAt))}</div>` : ''}
+                    </td>
+                    <td class="text-small">
+                      ${p.recommendedAttractions.length === 0 && (p.uploadedImageCount || 0) === 0
+                        ? `<span class="text-muted">無關聯</span>`
+                        : `
+                          ${p.recommendedAttractions.map((a) => `<div>• ${escapeHtml(a.name)}${a.status === 'disabled' ? '（停用）' : a.status === 'deleted' ? '（已刪）' : ''}</div>`).join('')}
+                          ${(p.uploadedImageCount || 0) > 0 ? `<div class="text-muted">🖼️ 上傳圖片：${p.uploadedImageCount} 張</div>` : ''}
+                        `}
+                    </td>
+                    <td>
+                      <span class="badge ${p.isDisabled ? 'badge-red-soft' : 'badge-green'}">
+                        ${p.isDisabled ? '已移除' : '正常'}
+                      </span>
+                      ${p.isDisabled && p.removedAt ? `<div class="text-small text-muted" style="margin-top:3px;">${escapeHtml(formatTaipeiDateTime(p.removedAt))}</div>` : ''}
+                      ${!p.isDisabled && p.restoredAt ? `<div class="text-small text-muted" style="margin-top:3px;">已恢復</div>` : ''}
+                    </td>
+                    <td>${actionHtml}</td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      `}
     </section>
   `;
 
-  panel.querySelectorAll('[data-toggle-user]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      if (btn.disabled) return;
-      btn.disabled = true;
-      try {
-        const updated = await dataService.adminToggleUserDisabled(btn.getAttribute('data-toggle-user'));
-        showToast(updated.isDisabled ? `已停用「${updated.displayName}」` : `已重新啟用「${updated.displayName}」`);
-      } catch (err) {
-        btn.disabled = false;
-        showToast(err.message, 'warning');
-      }
+  panel.querySelectorAll('[data-pfilter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      participantFilter = btn.getAttribute('data-pfilter') || 'all';
+      renderParticipantsTab(panel, app, currentAdmin);
+    });
+  });
+
+  panel.querySelectorAll('[data-remove-participant]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const uid = btn.getAttribute('data-remove-participant');
+      const target = participantMap.get(uid);
+      if (!target) return;
+      openConfirmRemoveParticipantModal(target, () => renderParticipantsTab(panel, app, currentAdmin));
+    });
+  });
+
+  panel.querySelectorAll('[data-restore-participant]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const uid = btn.getAttribute('data-restore-participant');
+      const target = participantMap.get(uid);
+      if (!target) return;
+      openConfirmRestoreParticipantModal(target, () => renderParticipantsTab(panel, app, currentAdmin));
     });
   });
 }
@@ -412,14 +628,26 @@ function renderCrossTab(panel) {
             <thead>
               <tr>
                 <th class="sticky-col">景點名稱（縣市）</th>
-                ${participants.map((p) => `
-                  <th class="cell-center">
-                    <div>${escapeHtml(p.displayName)}</div>
-                    <div class="text-small text-muted" style="font-weight:600;">
-                      ${p.hasVoted ? `${p.validVoteCount} 票${p.isSelectionConfirmed ? ' ✓選好' : ''}` : '尚未投票'}
-                    </div>
-                  </th>
-                `).join('')}
+                ${(() => {
+                  const ctNameFreq = new Map();
+                  for (const item of participants) {
+                    const nm = String(item.displayName || '');
+                    ctNameFreq.set(nm, (ctNameFreq.get(nm) || 0) + 1);
+                  }
+                  return participants.map((p) => {
+                    const isDup = (ctNameFreq.get(String(p.displayName || '')) || 0) > 1;
+                    const shortUid = p.shortUid || String(p.uid || '').slice(0, 8);
+                    return `
+                      <th class="cell-center">
+                        <div>${escapeHtml(p.displayName)}</div>
+                        ${isDup ? `<div class="text-small text-muted"><code>#${escapeHtml(shortUid)}</code></div>` : ''}
+                        <div class="text-small text-muted" style="font-weight:600;">
+                          ${p.hasVoted ? `${p.validVoteCount} 票${p.isSelectionConfirmed ? ' ✓選好' : ''}` : '尚未投票'}
+                        </div>
+                      </th>
+                    `;
+                  }).join('');
+                })()}
                 <th class="cell-center">總票數</th>
               </tr>
             </thead>

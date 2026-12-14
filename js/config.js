@@ -30,7 +30,7 @@ const RUNTIME_MODE = resolveRuntimeMode();
 export const CONFIG = Object.freeze({
   APP_NAME: '中部3天2夜小旅行',
   APP_SUBTITLE: '台中・彰化・南投 親子冒險景點探索與投票',
-  APP_VERSION: '3.0.2',
+  APP_VERSION: '3.0.3',
   SCHEMA_VERSION: 5,
   CONTENT_VERSION: 3,
 

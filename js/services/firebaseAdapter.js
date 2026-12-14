@@ -403,8 +403,13 @@ export class FirebaseCloudAdapter {
             lastViewedNewAt: toIsoString(d.lastViewedNewAt),
             readAttractionNoticeIds: Array.isArray(d.readAttractionNoticeIds) ? d.readAttractionNoticeIds : [],
             dismissedWithdrawalIds: Array.isArray(d.dismissedWithdrawalIds) ? d.dismissedWithdrawalIds : [],
+            hasContribution: Boolean(d.hasContribution),
             firstLoginAt: toIsoString(d.createdAt),
-            lastLoginAt: toIsoString(d.lastSeenAt)
+            lastLoginAt: toIsoString(d.lastSeenAt),
+            removedAt: toIsoString(d.removedAt),
+            removedByUid: d.removedByUid || null,
+            restoredAt: toIsoString(d.restoredAt),
+            restoredByUid: d.restoredByUid || null
           };
         } else {
           this._myUserDoc = null;
@@ -464,8 +469,13 @@ export class FirebaseCloudAdapter {
             selectionConfirmedAt: toIsoString(d.selectionConfirmedAt),
             lastViewedNewAt: toIsoString(d.lastViewedNewAt),
             readAttractionNoticeIds: Array.isArray(d.readAttractionNoticeIds) ? d.readAttractionNoticeIds : [],
+            hasContribution: Boolean(d.hasContribution),
             firstLoginAt: toIsoString(d.createdAt),
-            lastLoginAt: toIsoString(d.lastSeenAt)
+            lastLoginAt: toIsoString(d.lastSeenAt),
+            removedAt: toIsoString(d.removedAt),
+            removedByUid: d.removedByUid || null,
+            restoredAt: toIsoString(d.restoredAt),
+            restoredByUid: d.restoredByUid || null
           });
         });
         this._adminUsers = list;
@@ -698,6 +708,9 @@ export class FirebaseCloudAdapter {
           updatedAt: fsMod.serverTimestamp()
         });
       } else {
+        if (snap.data()?.isDisabled === true) {
+          throw new Error('此參與者紀錄已由管理者移除，不會自動恢復身分；如需重新參與請聯繫管理者恢復，或先登出目前身分。');
+        }
         await fsMod.updateDoc(userRef, {
           displayName: nickname,
           lastSeenAt: fsMod.serverTimestamp(),
@@ -1362,6 +1375,11 @@ export class FirebaseCloudAdapter {
     };
 
     batch.set(fsMod.doc(this._db, 'attractions', attractionId), docData);
+    // V3.0.3 選項 A：於同一原子性批次寫入不可逆貢獻標記 hasContribution: true（涵蓋推薦景點與圖片上傳）
+    batch.update(fsMod.doc(this._db, 'users', user.uid), {
+      hasContribution: true,
+      updatedAt: fsMod.serverTimestamp()
+    });
 
     try {
       await batch.commit();
@@ -1422,7 +1440,18 @@ export class FirebaseCloudAdapter {
     }
 
     try {
-      await this._sdk.fsMod.updateDoc(this._sdk.fsMod.doc(this._db, 'attractions', id), patch);
+      const { fsMod } = this._sdk;
+      if (attr.recommendedByUid === user.uid && !user.hasContribution) {
+        const batch = fsMod.writeBatch(this._db);
+        batch.update(fsMod.doc(this._db, 'attractions', id), patch);
+        batch.update(fsMod.doc(this._db, 'users', user.uid), {
+          hasContribution: true,
+          updatedAt: fsMod.serverTimestamp()
+        });
+        await batch.commit();
+      } else {
+        await fsMod.updateDoc(fsMod.doc(this._db, 'attractions', id), patch);
+      }
       return { ...attr, ...patch };
     } catch (err) {
       throw new Error(translateFirebaseError(err, '更新推薦景點失敗。'));
@@ -1687,15 +1716,22 @@ export class FirebaseCloudAdapter {
       ? 0
       : 1 + this._attractions.filter((a) => !a.isInitial && a.status !== 'deleted').length;
 
+    const removedParticipantCount = this._adminUsers.filter((u) => u.isDisabled).length;
+    const votingCompletionRatePct = activeUsers.length > 0
+      ? Number(((votedUserCount / activeUsers.length) * 100).toFixed(1))
+      : 0;
+
     return {
       summary: {
         activeAttractionCount: activeAttractions.length,
         initialAttractionCount: initialCount,
         recommendedAttractionCount: recommendedCount,
         participantCount: activeUsers.length,
+        removedParticipantCount,
         votedUserCount,
         confirmedUserCount,
         notVotedUserCount: Math.max(0, activeUsers.length - votedUserCount),
+        votingCompletionRatePct,
         totalValidVotes,
         unseenNewAttractionsUserCount,
         catalogVersion,
@@ -1704,6 +1740,68 @@ export class FirebaseCloudAdapter {
       ranking,
       byCounty,
       byCategory
+    };
+  }
+
+  _countUploadedImagesForUid(uid) {
+    let total = 0;
+    for (const a of this._attractions) {
+      if (a.isInitial || a.recommendedByUid !== uid) continue;
+      for (const p of a.photos || []) {
+        if (p?.imageDocId || /^data:image\/(jpeg|png|webp);base64,/i.test(String(p?.url || ''))) {
+          total += 1;
+        }
+      }
+    }
+    return total;
+  }
+
+  _buildRemovalEligibility(u, validVoteCount, rawVoteCount, recommendedCount, uploadedImageCount) {
+    const reasons = [];
+    const isAdminAccount = Boolean(u.role === 'admin' || (u.uid === this._authUser?.uid && this._isAdmin));
+    const isGoogleAccount = u.authType === 'google';
+
+    if (isAdminAccount) reasons.push('正式管理者受保護，禁止移除');
+    if (isGoogleAccount) reasons.push('Google 登入帳號受保護，禁止移除');
+    if (validVoteCount > 0 || rawVoteCount > 0) reasons.push(`已有 ${Math.max(validVoteCount, rawVoteCount)} 筆投票紀錄，禁止移除`);
+    if (u.hasContribution) reasons.push('已具備貢獻保護標記（推薦／圖片），受伺服器端保護禁止移除');
+    if (recommendedCount > 0) reasons.push(`曾推薦 ${recommendedCount} 個景點，禁止直接移除`);
+    if (uploadedImageCount > 0) reasons.push(`曾上傳 ${uploadedImageCount} 張圖片，禁止直接移除`);
+
+    return {
+      canRemove: !u.isDisabled && reasons.length === 0,
+      removalBlockReasons: reasons,
+      removalBlockReason: reasons.join('；')
+    };
+  }
+
+  adminEvaluateParticipantRemoval(targetUid) {
+    this._requireAdmin();
+    const target = this._adminUsers.find((u) => u.uid === targetUid);
+    if (!target) {
+      return {
+        exists: false,
+        canRemove: false,
+        removalBlockReasons: ['找不到目標參與者'],
+        removalBlockReason: '找不到目標參與者'
+      };
+    }
+    const voteRec = this._adminVotes[targetUid];
+    const validVoteCount = this._getValidSelectedIdsForRecord(voteRec).length;
+    const rawVoteCount = Array.isArray(voteRec?.selectedIds) ? voteRec.selectedIds.length : 0;
+    const recommendedCount = this._attractions.filter((a) => !a.isInitial && a.recommendedByUid === targetUid).length;
+    const uploadedImageCount = this._countUploadedImagesForUid(targetUid);
+    const elig = this._buildRemovalEligibility(target, validVoteCount, rawVoteCount, recommendedCount, uploadedImageCount);
+    return {
+      exists: true,
+      uid: targetUid,
+      displayName: target.displayName,
+      isDisabled: Boolean(target.isDisabled),
+      validVoteCount,
+      rawVoteCount,
+      recommendedCount,
+      uploadedImageCount,
+      ...elig
     };
   }
 
@@ -1718,11 +1816,28 @@ export class FirebaseCloudAdapter {
     return this._adminUsers.map((u) => {
       const voteRec = this._adminVotes[u.uid];
       const validIds = this._getValidSelectedIdsForRecord(voteRec);
+      const rawVoteCount = Array.isArray(voteRec?.selectedIds) ? voteRec.selectedIds.length : 0;
       const hasVoted = validIds.length > 0;
       const isSelectionConfirmed = Boolean(hasVoted && u.isSelectionConfirmed);
+      const recommendedAttractions = this._attractions
+        .filter((a) => !a.isInitial && a.recommendedByUid === u.uid)
+        .map((a) => ({
+          id: a.id,
+          name: a.name,
+          county: a.county,
+          status: a.status,
+          recommendedAt: a.recommendedAt
+        }));
+      const uploadedImageCount = this._countUploadedImagesForUid(u.uid);
+      const elig = this._buildRemovalEligibility(u, validIds.length, rawVoteCount, recommendedAttractions.length, uploadedImageCount);
+      const authType = u.authType || 'anonymous';
 
       return {
         ...u,
+        authType,
+        authLabel: authType === 'google' ? 'Google' : '匿名',
+        shortUid: String(u.uid || '').slice(0, 8),
+        accountStatusLabel: u.isDisabled ? '已移除' : '正常',
         hasVoted,
         isSelectionConfirmed,
         voteStatusLabel: isSelectionConfirmed
@@ -1737,15 +1852,10 @@ export class FirebaseCloudAdapter {
         })),
         validVoteCount: validIds.length,
         updatedAt: voteRec?.updatedAt || null,
-        recommendedAttractions: this._attractions
-          .filter((a) => !a.isInitial && a.recommendedByUid === u.uid)
-          .map((a) => ({
-            id: a.id,
-            name: a.name,
-            county: a.county,
-            status: a.status,
-            recommendedAt: a.recommendedAt
-          })),
+        recommendedAttractions,
+        recommendedCount: recommendedAttractions.length,
+        uploadedImageCount,
+        ...elig,
         hasViewedLatest: !hasVoted || latestRecMs === 0 || toMillis(u.lastViewedNewAt) >= latestRecMs
       };
     });
@@ -1767,6 +1877,7 @@ export class FirebaseCloudAdapter {
       const hasVoted = validIds.length > 0;
       return {
         uid: u.uid,
+        shortUid: String(u.uid || '').slice(0, 8),
         displayName: u.displayName || `未命名參與者(${String(u.uid).slice(0, 6)})`,
         hasVoted,
         isSelectionConfirmed: Boolean(hasVoted && u.isSelectionConfirmed),
@@ -1783,6 +1894,7 @@ export class FirebaseCloudAdapter {
       if (validIds.length === 0) continue;
       participants.push({
         uid: voteUid,
+        shortUid: String(voteUid || '').slice(0, 8),
         displayName: `未建立檔案參與者(${String(voteUid).slice(0, 6)})`,
         hasVoted: true,
         isSelectionConfirmed: false,
@@ -1868,22 +1980,202 @@ export class FirebaseCloudAdapter {
     ].join('\n');
   }
 
-  async adminToggleUserDisabled(targetUid) {
-    const admin = this._requireAdmin();
-    if (targetUid === admin.uid) throw new Error('無法停用目前正在操作中的管理者帳號。');
-    const target = this._adminUsers.find((u) => u.uid === targetUid);
-    if (!target) throw new Error('找不到目標參與者。');
+  /**
+   * 強制向 Firestore 伺服器即時查詢（嚴禁使用可能過期的本機快取）目標 UID 是否已有推薦景點或上傳圖片
+   */
+  async _queryParticipantContributionsFromServer(targetUid) {
     const { fsMod } = this._sdk;
-    const nextDisabled = !target.isDisabled;
-    try {
-      await fsMod.updateDoc(fsMod.doc(this._db, 'users', targetUid), {
-        isDisabled: nextDisabled,
+    if (typeof fsMod.getDocsFromServer !== 'function') {
+      throw new Error('缺少伺服器端即時查詢函式（getDocsFromServer），無法確認貢獻關聯。');
+    }
+    const [recSnap, imgSnap] = await Promise.all([
+      fsMod.getDocsFromServer(fsMod.query(
+        fsMod.collection(this._db, 'attractions'),
+        fsMod.where('recommendedByUid', '==', targetUid),
+        fsMod.limit(1)
+      )),
+      fsMod.getDocsFromServer(fsMod.query(
+        fsMod.collection(this._db, 'attraction_images'),
+        fsMod.where('ownerUid', '==', targetUid),
+        fsMod.limit(1)
+      ))
+    ]);
+    return {
+      hasAttraction: !recSnap.empty,
+      hasImage: !imgSnap.empty
+    };
+  }
+
+  /**
+   * 交易後競態補償恢復（將剛剛設為 isDisabled: true 的帳號立即還原為 false）
+   */
+  async _compensateRestoreParticipant(targetUid, adminUid) {
+    const { fsMod } = this._sdk;
+    await fsMod.runTransaction(this._db, async (tx) => {
+      const userRef = fsMod.doc(this._db, 'users', targetUid);
+      const userSnap = await tx.get(userRef);
+      if (!userSnap.exists() || userSnap.data()?.isDisabled !== true) return;
+      tx.update(userRef, {
+        isDisabled: false,
+        restoredAt: fsMod.serverTimestamp(),
+        restoredByUid: adminUid,
         updatedAt: fsMod.serverTimestamp()
       });
-      return { ...target, isDisabled: nextDisabled };
-    } catch (err) {
-      throw new Error(translateFirebaseError(err, '切換參與者狀態失敗。'));
+    });
+  }
+
+  /**
+   * 管理者軟刪除（移除）零票匿名參與者（V3.0.3 選項 A 雙重安全補強）
+   * - 伺服器端強制保護：votes/{uid} 零票、!exists(admins/uid)、authProvider=='anonymous'、hasContribution!=true。
+   * - 針對舊版 V3.0.2 未重整瀏覽器／部署前既有推薦者：於交易前與交易後皆以 getDocsFromServer 強制查核伺服器資料；
+   *   若交易後偵測到同時新增推薦或圖片，立即執行補償恢復並回報移除未完成；若查詢或補償恢復失敗，絕不回報成功。
+   */
+  async adminRemoveParticipant(targetUid) {
+    const admin = this._requireAdmin();
+    if (!targetUid) throw new Error('請指定要移除的參與者 UID。');
+    if (targetUid === admin.uid) throw new Error('禁止移除目前正在操作中的管理者帳號。');
+
+    const { fsMod } = this._sdk;
+    const localTarget = this._adminUsers.find((u) => u.uid === targetUid);
+    if (localTarget?.role === 'admin') {
+      throw new Error('正式管理者帳號受保護，禁止移除。');
     }
+    if (localTarget?.authType === 'google') {
+      throw new Error('Google 登入帳號受保護，禁止直接移除。');
+    }
+    if (localTarget?.hasContribution) {
+      throw new Error('此參與者已具備推薦景點或圖片上傳貢獻標記，受伺服器端保護禁止移除。');
+    }
+
+    // 1. 交易前伺服器即時查詢（嚴禁使用本機快取）
+    try {
+      const preCheck = await this._queryParticipantContributionsFromServer(targetUid);
+      if (preCheck.hasAttraction) {
+        throw new Error('此參與者曾推薦景點，為保護景點關聯資料禁止直接移除。');
+      }
+      if (preCheck.hasImage) {
+        throw new Error('此參與者曾上傳圖片，為保護圖片關聯資料禁止直接移除。');
+      }
+    } catch (err) {
+      if (err?.message?.includes('禁止直接移除')) throw err;
+      throw new Error(translateFirebaseError(err, '交易前查詢伺服器貢獻關聯失敗，已中止移除。'));
+    }
+
+    // 2. 以 Firestore Transaction 原子性檢查 users/{uid}（含 hasContribution）與 votes/{uid}
+    let txResult;
+    try {
+      txResult = await fsMod.runTransaction(this._db, async (tx) => {
+        const userRef = fsMod.doc(this._db, 'users', targetUid);
+        const voteRef = fsMod.doc(this._db, 'votes', targetUid);
+        const [userSnap, voteSnap] = await Promise.all([tx.get(userRef), tx.get(voteRef)]);
+
+        if (!userSnap.exists()) throw new Error('找不到目標參與者資料。');
+        const uData = userSnap.data();
+        if (uData.isDisabled === true) throw new Error('此參與者已經處於已移除狀態。');
+        if (uData.authProvider !== 'anonymous') {
+          throw new Error('僅允許移除匿名登入之零票參與者，Google 帳號禁止移除。');
+        }
+        if (uData.hasContribution === true) {
+          throw new Error('此參與者已具備推薦景點或圖片上傳貢獻標記，受伺服器端保護禁止移除。');
+        }
+
+        const selectedIds = voteSnap.exists() && Array.isArray(voteSnap.data()?.selectedIds)
+          ? voteSnap.data().selectedIds
+          : [];
+        if (selectedIds.length > 0) {
+          throw new Error(`此參與者已有 ${selectedIds.length} 筆投票紀錄，禁止移除。`);
+        }
+
+        tx.update(userRef, {
+          isDisabled: true,
+          removedAt: fsMod.serverTimestamp(),
+          removedByUid: admin.uid,
+          updatedAt: fsMod.serverTimestamp()
+        });
+
+        return {
+          uid: targetUid,
+          displayName: uData.displayName || '未命名參與者',
+          isDisabled: true
+        };
+      });
+    } catch (err) {
+      if (err?.message && !err?.code) throw err;
+      throw new Error(translateFirebaseError(err, '移除參與者失敗（可能為受保護帳號或該參與者剛剛已完成投票／推薦）。'));
+    }
+
+    // 3. 交易後伺服器即時複查（兜底未重整 V3.0.2 舊瀏覽器競態）與自動補償恢復
+    const shortUid = String(targetUid).slice(0, 8);
+    let postCheck;
+    try {
+      postCheck = await this._queryParticipantContributionsFromServer(targetUid);
+    } catch (queryErr) {
+      try {
+        await this._compensateRestoreParticipant(targetUid, admin.uid);
+        throw new Error(`⚠️ 交易後伺服器複查失敗（${queryErr?.message || '網路異常'}），已自動補償恢復「${txResult.displayName}」（#${shortUid}）身分，本次移除未完成，請確認網路後重新檢查。`);
+      } catch (compErr) {
+        if (compErr?.message?.includes('已自動補償恢復')) throw compErr;
+        throw new Error(`🚨 異常警告：交易後複查與自動補償恢復皆失敗（${compErr?.message || '連線異常'}）！請勿視為移除成功，請立即重新整理並至「參與者管理 → 已移除」檢查「${txResult.displayName}」（#${shortUid}）並視需要手動點擊「恢復」。`);
+      }
+    }
+
+    if (postCheck.hasAttraction || postCheck.hasImage) {
+      const kind = postCheck.hasAttraction && postCheck.hasImage
+        ? '推薦景點與上傳圖片'
+        : postCheck.hasAttraction ? '推薦景點' : '上傳圖片';
+      try {
+        await this._compensateRestoreParticipant(targetUid, admin.uid);
+      } catch (compErr) {
+        throw new Error(`🚨 異常警告：偵測到「${txResult.displayName}」（#${shortUid}）於移除同時新增了${kind}，但自動補償恢復失敗（${compErr?.message || '網路或權限異常'}）！請勿視為移除成功，請立即重新整理並前往「參與者管理 → 已移除」手動點擊「恢復」。`);
+      }
+      throw new Error(`偵測到「${txResult.displayName}」（#${shortUid}）於移除同時新增了${kind}，已自動補償恢復其身分，本次移除未完成。`);
+    }
+
+    return txResult;
+  }
+
+  /**
+   * 管理者恢復已軟刪除之參與者（V3.0.3）
+   */
+  async adminRestoreParticipant(targetUid) {
+    const admin = this._requireAdmin();
+    if (!targetUid) throw new Error('請指定要恢復的參與者 UID。');
+    const { fsMod } = this._sdk;
+
+    try {
+      const result = await fsMod.runTransaction(this._db, async (tx) => {
+        const userRef = fsMod.doc(this._db, 'users', targetUid);
+        const userSnap = await tx.get(userRef);
+        if (!userSnap.exists()) throw new Error('找不到目標參與者資料。');
+        const uData = userSnap.data();
+        if (uData.isDisabled !== true) throw new Error('此參與者目前為正常狀態，無須恢復。');
+
+        tx.update(userRef, {
+          isDisabled: false,
+          restoredAt: fsMod.serverTimestamp(),
+          restoredByUid: admin.uid,
+          updatedAt: fsMod.serverTimestamp()
+        });
+
+        return {
+          uid: targetUid,
+          displayName: uData.displayName || '未命名參與者',
+          isDisabled: false
+        };
+      });
+      return result;
+    } catch (err) {
+      if (err?.message && !err?.code) throw err;
+      throw new Error(translateFirebaseError(err, '恢復參與者失敗，請稍後再試。'));
+    }
+  }
+
+  async adminToggleUserDisabled(targetUid) {
+    const target = this._adminUsers.find((u) => u.uid === targetUid);
+    if (!target) throw new Error('找不到目標參與者。');
+    return target.isDisabled
+      ? this.adminRestoreParticipant(targetUid)
+      : this.adminRemoveParticipant(targetUid);
   }
 
   async adminUpdateVotingSettings({ deadlineIso, manualClosed, gasEndpoint }) {

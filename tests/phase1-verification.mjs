@@ -1035,11 +1035,11 @@ await runTest(43, 'V3.0.2 壓縮無法達標或超限資料（112,641 bytes / 80
   }), /800px/);
 });
 
-// 測試 44：V3.0.2 邊界值恰好 112,640 bytes（150,211 字元）與 800×800px 正常放行，25 張靜態圖完整未受影響
-await runTest(44, 'V3.0.2 邊界值 112,640 bytes / 150,211 chars / 800×800px 放行且 25 張靜態圖片無損', () => {
+// 測試 44：V3.0.2/V3.0.3 邊界值恰好 112,640 bytes（150,211 字元）與 800×800px 正常放行，25 張靜態圖完整未受影響
+await runTest(44, 'V3.0.3 邊界值 112,640 bytes / 150,211 chars / 800×800px 放行且 25 張靜態圖片無損', () => {
   const exactUrl = `data:image/jpeg;base64,${Buffer.alloc(112640, 0x55).toString('base64')}`;
   assert.equal(exactUrl.length, 150211);
-  assert.equal(CONFIG.APP_VERSION, '3.0.2');
+  assert.equal(CONFIG.APP_VERSION, '3.0.3');
   assert.equal(CONFIG.IMAGE_UPLOAD_MAX_BYTES, 112640);
   assert.equal(CONFIG.IMAGE_UPLOAD_MAX_DIMENSION, 800);
   assert.equal(isSafePhotoUrl(exactUrl), true);
@@ -1072,9 +1072,452 @@ await runTest(44, 'V3.0.2 邊界值 112,640 bytes / 150,211 chars / 800×800px �
   assert.equal(staticCount, 25);
 });
 
+// =========================================================================
+// V3.0.3 管理後台－參與者管理功能與安全防護自動化測試（測試 45～52）
+// =========================================================================
+
+await runTest(45, 'V3.0.3 零票匿名參與者可軟刪除，且同名使用者分別獨立顯示（絕不自動合併）', () => {
+  const store = new MemoryStorage();
+  const svc = new MockStorageAdapter(store, 'test_v303_key', { legacyStorageKey: null });
+
+  // 建立三位同／近名使用者：同名「測試旅伴A」兩筆（一筆已投票、一筆未投票）與另一筆零票「測試旅伴B」
+  const votedDup = svc.startAnonymousAdventure('測試旅伴A');
+  svc.toggleVote('init-tc-01');
+  svc.toggleVote('init-tc-02');
+  const zeroDup = svc.startAnonymousAdventure('測試旅伴A');
+  const zeroOther = svc.startAnonymousAdventure('測試旅伴B');
+
+  svc.loginAsMockAccount('mock-admin-01');
+  const beforeList = svc.adminGetParticipants();
+  const sameNameRows = beforeList.filter((p) => p.displayName === '測試旅伴A');
+  assert.equal(sameNameRows.length, 2, '同名使用者必須分別獨立顯示，不可自動合併');
+  assert.notEqual(sameNameRows[0].uid, sameNameRows[1].uid);
+  assert.ok(sameNameRows[0].shortUid && sameNameRows[1].shortUid);
+
+  const zeroDupRow = beforeList.find((p) => p.uid === zeroDup.uid);
+  assert.equal(zeroDupRow.canRemove, true);
+  assert.equal(zeroDupRow.authLabel, '匿名');
+  assert.equal(zeroDupRow.accountStatusLabel, '正常');
+
+  // 軟刪除零票同名重複帳號
+  const removed = svc.adminRemoveParticipant(zeroDup.uid);
+  assert.equal(removed.isDisabled, true);
+  assert.ok(removed.removedAt);
+  assert.equal(removed.removedByUid, 'mock-admin-01');
+
+  // 原始文件仍存在於清單中（軟刪除，非永久刪除），狀態為已移除
+  const afterList = svc.adminGetParticipants();
+  const removedRow = afterList.find((p) => p.uid === zeroDup.uid);
+  assert.ok(removedRow);
+  assert.equal(removedRow.isDisabled, true);
+  assert.equal(removedRow.accountStatusLabel, '已移除');
+  // 另一筆已投票的同名使用者完全不受影響
+  const votedDupRow = afterList.find((p) => p.uid === votedDup.uid);
+  assert.equal(votedDupRow.isDisabled, false);
+  assert.equal(votedDupRow.validVoteCount, 2);
+  assert.ok(afterList.find((p) => p.uid === zeroOther.uid));
+});
+
+await runTest(46, 'V3.0.3 移除零票參與者後同步更新統計、投票完成率、交叉表與 CSV，且不影響既有景點得票數', () => {
+  const store = new MemoryStorage();
+  const svc = new MockStorageAdapter(store, 'test_v303_key', { legacyStorageKey: null });
+
+  const voter = svc.startAnonymousAdventure('有投票旅伴');
+  svc.toggleVote('init-tc-01');
+  svc.toggleVote('init-tc-02');
+  const zero1 = svc.startAnonymousAdventure('重複零票A');
+  const zero2 = svc.startAnonymousAdventure('重複零票B');
+
+  svc.loginAsMockAccount('mock-admin-01');
+  const statsBefore = svc.adminGetDashboardStats();
+  const ctBefore = svc.adminGetCrossTabMatrix();
+  const tc01Before = statsBefore.ranking.find((r) => r.id === 'init-tc-01').voteCount;
+  const tc02Before = statsBefore.ranking.find((r) => r.id === 'init-tc-02').voteCount;
+
+  // 移除兩筆零票參與者
+  svc.adminRemoveParticipant(zero1.uid);
+  svc.adminRemoveParticipant(zero2.uid);
+
+  const statsAfter = svc.adminGetDashboardStats();
+  const ctAfter = svc.adminGetCrossTabMatrix();
+  const csvAfter = buildCrossTabCsv(ctAfter);
+
+  assert.equal(statsAfter.summary.participantCount, statsBefore.summary.participantCount - 2);
+  assert.equal(statsAfter.summary.notVotedUserCount, statsBefore.summary.notVotedUserCount - 2);
+  assert.equal(statsAfter.summary.votedUserCount, statsBefore.summary.votedUserCount);
+  assert.equal(statsAfter.summary.totalValidVotes, statsBefore.summary.totalValidVotes);
+  assert.equal(statsAfter.summary.removedParticipantCount, 2);
+  const expectedRate = Number(((statsAfter.summary.votedUserCount / statsAfter.summary.participantCount) * 100).toFixed(1));
+  assert.equal(statsAfter.summary.votingCompletionRatePct, expectedRate);
+  assert.ok(statsAfter.summary.votingCompletionRatePct > statsBefore.summary.votingCompletionRatePct);
+
+  // 既有景點票數與交叉表總票數完全不變
+  assert.equal(statsAfter.ranking.find((r) => r.id === 'init-tc-01').voteCount, tc01Before);
+  assert.equal(statsAfter.ranking.find((r) => r.id === 'init-tc-02').voteCount, tc02Before);
+  assert.equal(ctAfter.grandTotal, ctBefore.grandTotal);
+  assert.equal(ctAfter.participants.some((p) => p.uid === zero1.uid || p.uid === zero2.uid), false);
+  assert.equal(csvAfter.includes('重複零票A'), false);
+  assert.equal(csvAfter.includes('重複零票B'), false);
+  assert.equal(csvAfter.includes('有投票旅伴'), true);
+});
+
+await runTest(47, 'V3.0.3 恢復已移除參與者後重新列入統計、完成率、交叉表與 CSV，且景點票數不變', () => {
+  const store = new MemoryStorage();
+  const svc = new MockStorageAdapter(store, 'test_v303_key', { legacyStorageKey: null });
+
+  const zeroUser = svc.startAnonymousAdventure('暫時移除旅伴');
+  svc.loginAsMockAccount('mock-admin-01');
+  const statsInit = svc.adminGetDashboardStats();
+
+  svc.adminRemoveParticipant(zeroUser.uid);
+  const statsRemoved = svc.adminGetDashboardStats();
+  assert.equal(statsRemoved.summary.participantCount, statsInit.summary.participantCount - 1);
+  assert.equal(statsRemoved.summary.removedParticipantCount, 1);
+
+  const restored = svc.adminRestoreParticipant(zeroUser.uid);
+  assert.equal(restored.isDisabled, false);
+  assert.ok(restored.restoredAt);
+  assert.equal(restored.restoredByUid, 'mock-admin-01');
+
+  const statsRestored = svc.adminGetDashboardStats();
+  const ctRestored = svc.adminGetCrossTabMatrix();
+  const csvRestored = buildCrossTabCsv(ctRestored);
+
+  assert.equal(statsRestored.summary.participantCount, statsInit.summary.participantCount);
+  assert.equal(statsRestored.summary.notVotedUserCount, statsInit.summary.notVotedUserCount);
+  assert.equal(statsRestored.summary.totalValidVotes, statsInit.summary.totalValidVotes);
+  assert.equal(statsRestored.summary.removedParticipantCount, 0);
+  assert.equal(ctRestored.participants.some((p) => p.uid === zeroUser.uid), true);
+  assert.equal(csvRestored.includes('暫時移除旅伴'), true);
+});
+
+await runTest(48, 'V3.0.3 禁止移除已投票者、正式管理者與 Google 帳號', () => {
+  const store = new MemoryStorage();
+  const svc = new MockStorageAdapter(store, 'test_v303_key', { legacyStorageKey: null });
+
+  const voter = svc.startAnonymousAdventure('已投票保護者');
+  svc.toggleVote('init-tc-01');
+
+  // 新增一筆非管理者但為 Google 登入之帳號
+  svc.state.users.push({
+    uid: 'google-member-01',
+    authType: 'google',
+    email: 'member@example.com',
+    displayName: 'Google夥伴',
+    role: 'member',
+    isDisabled: false,
+    firstLoginAt: new Date().toISOString(),
+    lastLoginAt: new Date().toISOString()
+  });
+
+  svc.loginAsMockAccount('mock-admin-01');
+
+  // 1. 禁止移除已投票者
+  const evalVoter = svc.adminEvaluateParticipantRemoval(voter.uid);
+  assert.equal(evalVoter.canRemove, false);
+  assert.throws(() => svc.adminRemoveParticipant(voter.uid), /投票紀錄/);
+
+  // 2. 禁止移除正式管理者本人
+  assert.throws(() => svc.adminRemoveParticipant('mock-admin-01'), /管理者/);
+
+  // 3. 禁止移除 Google 帳號
+  const evalGoogle = svc.adminEvaluateParticipantRemoval('google-member-01');
+  assert.equal(evalGoogle.canRemove, false);
+  assert.throws(() => svc.adminRemoveParticipant('google-member-01'), /Google/);
+});
+
+await runTest(49, 'V3.0.3 一般使用者禁止執行參與者移除或恢復操作', () => {
+  const store = new MemoryStorage();
+  const svc = new MockStorageAdapter(store, 'test_v303_key', { legacyStorageKey: null });
+
+  const zeroA = svc.startAnonymousAdventure('一般旅伴甲');
+  const zeroB = svc.startAnonymousAdventure('一般旅伴乙');
+
+  // 以一般使用者嘗試移除他人與自己，皆必須被拒絕
+  assert.throws(() => svc.adminRemoveParticipant(zeroA.uid), /管理者/);
+  assert.throws(() => svc.adminRemoveParticipant(zeroB.uid), /管理者/);
+
+  // 管理者先移除 zeroA 後，一般使用者亦不可恢復
+  svc.loginAsMockAccount('mock-admin-01');
+  svc.adminRemoveParticipant(zeroA.uid);
+  svc.loginAsMockAccount(zeroB.uid);
+  assert.throws(() => svc.adminRestoreParticipant(zeroA.uid), /管理者/);
+});
+
+await runTest(50, 'V3.0.3 曾推薦景點（含已撤回）或曾上傳圖片的零票匿名參與者受保護，禁止直接移除', () => {
+  const store = new MemoryStorage();
+  const svc = new MockStorageAdapter(store, 'test_v303_key', { legacyStorageKey: null });
+
+  // 情境 A：零票但曾推薦景點
+  const recommender = svc.startAnonymousAdventure('推薦景點零票者');
+  svc.recommendAttraction({
+    name: '受保護推薦秘境',
+    county: '南投縣',
+    category: '親子生態農莊',
+    indoorOutdoor: '戶外',
+    recommendReason: '環境清幽適合親子'
+  });
+
+  // 情境 B：零票但曾上傳圖片（無推薦景點的孤立圖片關聯亦受保護）
+  const uploader = svc.startAnonymousAdventure('上傳圖片零票者');
+  svc.state.uploadedImages = [{ imageId: 'orphan__slot0', ownerUid: uploader.uid }];
+
+  svc.loginAsMockAccount('mock-admin-01');
+  const evalRec = svc.adminEvaluateParticipantRemoval(recommender.uid);
+  assert.equal(evalRec.canRemove, false);
+  assert.equal(evalRec.recommendedCount, 1);
+  assert.throws(() => svc.adminRemoveParticipant(recommender.uid), /推薦/);
+
+  const evalUp = svc.adminEvaluateParticipantRemoval(uploader.uid);
+  assert.equal(evalUp.canRemove, false);
+  assert.equal(evalUp.uploadedImageCount, 1);
+  assert.throws(() => svc.adminRemoveParticipant(uploader.uid), /圖片/);
+});
+
+await runTest(51, 'V3.0.3 已移除參與者再次開啟／重新登入不得自動恢復身分、不得投票且不重入統計', () => {
+  const store = new MemoryStorage();
+  const svc = new MockStorageAdapter(store, 'test_v303_key', { legacyStorageKey: null });
+
+  const zeroUser = svc.startAnonymousAdventure('被移除者');
+  const origLastLogin = zeroUser.lastLoginAt;
+
+  svc.loginAsMockAccount('mock-admin-01');
+  svc.adminRemoveParticipant(zeroUser.uid);
+
+  // 模擬被移除者重新開啟瀏覽器／恢復原 UID 工作階段
+  const relogin = svc.loginAsMockAccount(zeroUser.uid);
+  assert.equal(relogin.user.isDisabled, true);
+  assert.equal(relogin.user.lastLoginAt, origLastLogin, '被移除者不應更新最後活動時間');
+
+  // 被移除者不可投票、不可改名、不可推薦景點
+  assert.throws(() => svc.toggleVote('init-tc-01'), /停用/);
+  assert.throws(() => svc.updateMyDisplayName('偷改名'), /停用/);
+  assert.throws(() => svc.recommendAttraction({ name: '偷推景點', county: '台中市' }), /停用/);
+
+  // 確認仍被排除於管理者統計與交叉表之外
+  svc.loginAsMockAccount('mock-admin-01');
+  const stats = svc.adminGetDashboardStats();
+  const ct = svc.adminGetCrossTabMatrix();
+  assert.equal(stats.summary.removedParticipantCount, 1);
+  assert.equal(ct.participants.some((p) => p.uid === zeroUser.uid), false);
+});
+
+await runTest(52, 'V3.0.3 同名有效參與者匯出 CSV 時自動附掛 UID 簡碼區分，避免欄位撞名', () => {
+  const store = new MemoryStorage();
+  const svc = new MockStorageAdapter(store, 'test_v303_key', { legacyStorageKey: null });
+
+  const u1 = svc.startAnonymousAdventure('同名旅伴');
+  svc.toggleVote('init-tc-01');
+  const u2 = svc.startAnonymousAdventure('同名旅伴');
+  svc.toggleVote('init-tc-02');
+
+  svc.loginAsMockAccount('mock-admin-01');
+  const matrix = svc.adminGetCrossTabMatrix();
+  const csv = buildCrossTabCsv(matrix);
+  const headerLine = csv.replace(/^\uFEFF/, '').split('\r\n')[0];
+
+  assert.ok(headerLine.includes(`同名旅伴[#${u1.uid.slice(0, 8)}]`), '同名第 1 位應含 UID 簡碼');
+  assert.ok(headerLine.includes(`同名旅伴[#${u2.uid.slice(0, 8)}]`), '同名第 2 位應含 UID 簡碼');
+});
+
+await runTest(53, 'V3.0.3 選項 A：推薦景點寫入 hasContribution 不可逆標記，既有舊文件無此欄位仍完全相容', () => {
+  const store = new MemoryStorage();
+  const svc = new MockStorageAdapter(store, 'test_v303_optA', { legacyStorageKey: null });
+
+  // 既有舊文件不含 hasContribution 欄位
+  const legacyZero = svc.startAnonymousAdventure('舊版無標記零票者');
+  delete svc.state.users.find((u) => u.uid === legacyZero.uid).hasContribution;
+
+  // 新推薦者推薦景點後自動帶有 hasContribution: true
+  const contributor = svc.startAnonymousAdventure('新推薦者');
+  svc.recommendAttraction({
+    name: '選項A測試秘境',
+    county: '彰化縣',
+    category: '都會公園綠地',
+    indoorOutdoor: '戶外',
+    recommendReason: '草地寬廣'
+  });
+  const contribUser = svc.state.users.find((u) => u.uid === contributor.uid);
+  assert.equal(contribUser.hasContribution, true);
+
+  svc.loginAsMockAccount('mock-admin-01');
+  // 舊版零票無 hasContribution 欄位者可正常移除與恢復
+  const rem = svc.adminRemoveParticipant(legacyZero.uid);
+  assert.equal(rem.isDisabled, true);
+  const res = svc.adminRestoreParticipant(legacyZero.uid);
+  assert.equal(res.isDisabled, false);
+
+  // 具備 hasContribution 標記者即使推薦景點被清掉也仍受保護禁止移除
+  svc.state.attractions = svc.state.attractions.filter((a) => a.recommendedByUid !== contributor.uid);
+  const evalContrib = svc.adminEvaluateParticipantRemoval(contributor.uid);
+  assert.equal(evalContrib.canRemove, false);
+  assert.throws(() => svc.adminRemoveParticipant(contributor.uid), /貢獻保護標記/);
+});
+
+await runTest(54, 'V3.0.3 選項 A：adminRemoveParticipant 強制使用 getDocsFromServer 雙重查核，舊版競態發生時自動補償恢復且絕不回報成功', async () => {
+  const adapter = new FirebaseCloudAdapter({ useEmulator: true });
+  adapter._isAdmin = true;
+  adapter._authUser = { uid: 'admin-1', email: 'admin@example.com' };
+  adapter._myUserDoc = { uid: 'admin-1', displayName: '管理者', role: 'admin', isDisabled: false };
+  adapter._adminUsers = [
+    { uid: 'anon-legacy-race', displayName: '舊版競態者', authType: 'anonymous', role: 'member', isDisabled: false }
+  ];
+
+  // 模擬伺服器狀態：交易前 0 推薦、交易提交後（舊版 V3.0.2 搶先推薦）交易後複查偵測到 1 筆推薦！
+  const userState = { uid: 'anon-legacy-race', displayName: '舊版競態者', authProvider: 'anonymous', isDisabled: false };
+  let serverQueryRound = 0;
+  let txCalls = 0;
+
+  adapter._db = {};
+  adapter._sdk = {
+    fsMod: {
+      doc: (_db, col, id) => ({ col, id }),
+      collection: (_db, col) => ({ col }),
+      where: (f, op, v) => ({ f, op, v }),
+      limit: (n) => ({ n }),
+      query: (colRef, ...rest) => ({ col: colRef.col, rest }),
+      serverTimestamp: () => 'SERVER_TS',
+      getDocs: () => { throw new Error('FORBIDDEN_CACHED_GETDOCS_CALLED'); },
+      getDocsFromServer: async (q) => {
+        // 每輪雙查詢（attractions + attraction_images）
+        if (q.col === 'attractions') serverQueryRound += 1;
+        // 第 1 輪（交易前）：無推薦無圖片；第 2 輪（交易後）：偵測到舊版 V3.0.2 新增推薦景點！
+        if (serverQueryRound >= 2 && q.col === 'attractions') {
+          return { empty: false };
+        }
+        return { empty: true };
+      },
+      runTransaction: async (_db, fn) => {
+        txCalls += 1;
+        const tx = {
+          get: async (ref) => {
+            if (ref.col === 'users') return { exists: () => true, data: () => ({ ...userState }) };
+            return { exists: () => false, data: () => null };
+          },
+          update: (ref, patch) => {
+            if (ref.col === 'users') Object.assign(userState, patch);
+          }
+        };
+        return await fn(tx);
+      }
+    }
+  };
+
+  await assert.rejects(
+    () => adapter.adminRemoveParticipant('anon-legacy-race'),
+    /已自動補償恢復其身分，本次移除未完成/
+  );
+  assert.equal(txCalls, 2, '應執行 1 次移除交易 ＋ 1 次補償恢復交易');
+  assert.equal(userState.isDisabled, false, '補償恢復後帳號必須還原為正常狀態 isDisabled=false');
+  assert.equal(userState.restoredByUid, 'admin-1');
+});
+
+await runTest(55, 'V3.0.3 選項 A：補償恢復失敗（斷線／權限異常）時絕不回報移除成功，並提示重新檢查與人工恢復指引', async () => {
+  const adapter = new FirebaseCloudAdapter({ useEmulator: true });
+  adapter._isAdmin = true;
+  adapter._authUser = { uid: 'admin-1', email: 'admin@example.com' };
+  adapter._myUserDoc = { uid: 'admin-1', displayName: '管理者', role: 'admin', isDisabled: false };
+  adapter._adminUsers = [
+    { uid: 'anon-rollback-fail', displayName: '斷線異常者', authType: 'anonymous', role: 'member', isDisabled: false }
+  ];
+
+  const userState = { uid: 'anon-rollback-fail', displayName: '斷線異常者', authProvider: 'anonymous', isDisabled: false };
+  let serverQueryRound = 0;
+  let txCalls = 0;
+
+  adapter._db = {};
+  adapter._sdk = {
+    fsMod: {
+      doc: (_db, col, id) => ({ col, id }),
+      collection: (_db, col) => ({ col }),
+      where: (f, op, v) => ({ f, op, v }),
+      limit: (n) => ({ n }),
+      query: (colRef, ...rest) => ({ col: colRef.col, rest }),
+      serverTimestamp: () => 'SERVER_TS',
+      getDocsFromServer: async (q) => {
+        if (q.col === 'attractions') serverQueryRound += 1;
+        if (serverQueryRound >= 2 && q.col === 'attraction_images') {
+          return { empty: false };
+        }
+        return { empty: true };
+      },
+      runTransaction: async (_db, fn) => {
+        txCalls += 1;
+        if (txCalls === 2) {
+          throw new Error('NETWORK_DISCONNECTED_DURING_ROLLBACK');
+        }
+        const tx = {
+          get: async (ref) => {
+            if (ref.col === 'users') return { exists: () => true, data: () => ({ ...userState }) };
+            return { exists: () => false, data: () => null };
+          },
+          update: (ref, patch) => {
+            if (ref.col === 'users') Object.assign(userState, patch);
+          }
+        };
+        return await fn(tx);
+      }
+    }
+  };
+
+  await assert.rejects(
+    () => adapter.adminRemoveParticipant('anon-rollback-fail'),
+    /自動補償恢復失敗.*已移除.*手動點擊「恢復」/
+  );
+  assert.equal(txCalls, 2);
+});
+
+await runTest(56, 'V3.0.3 選項 A：交易後伺服器查詢斷線失敗時自動回滾並絕不回報移除成功', async () => {
+  const adapter = new FirebaseCloudAdapter({ useEmulator: true });
+  adapter._isAdmin = true;
+  adapter._authUser = { uid: 'admin-1', email: 'admin@example.com' };
+  adapter._myUserDoc = { uid: 'admin-1', displayName: '管理者', role: 'admin', isDisabled: false };
+  adapter._adminUsers = [
+    { uid: 'anon-postquery-fail', displayName: '複查斷線者', authType: 'anonymous', role: 'member', isDisabled: false }
+  ];
+
+  const userState = { uid: 'anon-postquery-fail', displayName: '複查斷線者', authProvider: 'anonymous', isDisabled: false };
+  let serverQueryRound = 0;
+
+  adapter._db = {};
+  adapter._sdk = {
+    fsMod: {
+      doc: (_db, col, id) => ({ col, id }),
+      collection: (_db, col) => ({ col }),
+      where: (f, op, v) => ({ f, op, v }),
+      limit: (n) => ({ n }),
+      query: (colRef, ...rest) => ({ col: colRef.col, rest }),
+      serverTimestamp: () => 'SERVER_TS',
+      getDocsFromServer: async (q) => {
+        if (q.col === 'attractions') serverQueryRound += 1;
+        if (serverQueryRound >= 2) throw new Error('OFFLINE_POST_QUERY');
+        return { empty: true };
+      },
+      runTransaction: async (_db, fn) => {
+        const tx = {
+          get: async (ref) => {
+            if (ref.col === 'users') return { exists: () => true, data: () => ({ ...userState }) };
+            return { exists: () => false, data: () => null };
+          },
+          update: (ref, patch) => {
+            if (ref.col === 'users') Object.assign(userState, patch);
+          }
+        };
+        return await fn(tx);
+      }
+    }
+  };
+
+  await assert.rejects(
+    () => adapter.adminRemoveParticipant('anon-postquery-fail'),
+    /交易後伺服器複查失敗.*已自動補償恢復.*本次移除未完成/
+  );
+  assert.equal(userState.isDisabled, false, '複查失敗後應已自動恢復為正常狀態');
+});
+
 const passed = results.filter((r) => r.pass).length;
 console.log(`\n========================================`);
-console.log(`V3.0.2 自動化驗證結果：${passed} / ${results.length} 項全數通過`);
+console.log(`V3.0.3 自動化驗證結果：${passed} / ${results.length} 項全數通過`);
 console.log(`========================================`);
 
 if (passed !== results.length) {

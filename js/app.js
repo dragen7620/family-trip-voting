@@ -257,6 +257,31 @@ function renderCurrentPage() {
     return;
   }
 
+  // 已被管理者軟刪除（移除）的參與者再次開啟網站時，絕不自動恢復身分或重新計入統計
+  if (user.isDisabled) {
+    const shortUid = String(user.uid || '').slice(0, 8);
+    main.innerHTML = `
+      <div class="welcome-wrap">
+        <section class="welcome-card" style="text-align:center;">
+          <div class="welcome-badge" aria-hidden="true" style="background:var(--color-red-soft);color:var(--color-red-dark);">🚫</div>
+          <h1 style="margin:0 0 10px;font-size:1.35rem;color:var(--color-blue-dark);">此參與者紀錄已由管理者移除</h1>
+          <p class="text-small" style="color:var(--color-text-muted);line-height:1.7;margin:0 0 14px;">
+            您此瀏覽器原本的匿名紀錄（<strong>${user.displayName ? user.displayName.replace(/[<>&"']/g, '') : '匿名參與者'}</strong>，UID 簡碼 <code>#${shortUid}</code>）已被管理者移出本次參與者統計。<br />
+            為維持統計正確，系統不會自動恢復此紀錄；如需恢復請聯繫主辦人，或登出後以全新身分參與投票。
+          </p>
+          <button type="button" id="removed-user-logout-btn" class="btn btn-primary" style="width:100%;">
+            登出此已移除身分
+          </button>
+        </section>
+      </div>
+    `;
+    main.querySelector('#removed-user-logout-btn')?.addEventListener('click', async () => {
+      await dataService.logout();
+      app.navigate('explore');
+    });
+    return;
+  }
+
   switch (currentRoute) {
     case 'explore':
       renderExplorePage(main, app);
